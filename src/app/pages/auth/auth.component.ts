@@ -170,7 +170,7 @@ export class AuthComponent implements OnInit {
       next: () => {
         this.busy = false;
         const returnUrl = this.route.snapshot.queryParamMap.get('returnUrl');
-        void this.router.navigateByUrl(returnUrl?.startsWith('/') ? returnUrl : '/dashboard');
+        void this.router.navigateByUrl(returnUrl?.startsWith('/') && !returnUrl.startsWith('/login') ? returnUrl : this.auth.home());
       },
       error: error => { this.errorMessage = apiError(error, 'We could not sign you in. Check your details and try again.'); this.busy = false; }
     });

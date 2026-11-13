@@ -24,7 +24,7 @@ type ApplicationFilter = 'ALL' | 'ACTIVE' | 'COMPLETE';
         <i class="timeline-marker" [ngClass]="statusClass(application.status)" aria-hidden="true"></i>
         <div class="timeline-content">
           <div class="application-line-top"><span class="pill" [ngClass]="statusClass(application.status)">{{statusLabel(application.status)}}</span><small>Submitted {{application.createdAt | date:'mediumDate'}}</small></div>
-          <h2>{{jobTitles[application.jobId] || 'Role ' + application.jobId.slice(0,8)}}</h2>
+          <h2>{{application.jobTitle || jobTitles[application.jobId] || 'Role ' + application.jobId.slice(0,8)}}</h2>
           <p class="application-reference">Reference {{application.id.slice(0,8)}} <span>·</span> Last updated {{application.updatedAt | date:'mediumDate'}}</p>
           <p class="application-message" *ngIf="application.message">{{application.message}}</p>
           <div class="status-explainer" [ngSwitch]="application.status">
@@ -66,7 +66,7 @@ export class ApplicationsComponent implements OnInit {
       next: items => {
         this.items = [...items].sort((a,b) => new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime());
         this.loading = false;
-        const ids = [...new Set(items.map(item => item.jobId))].filter(id => !this.jobTitles[id]);
+        const ids = [...new Set(items.filter(item => !item.jobTitle).map(item => item.jobId))].filter(id => !this.jobTitles[id]);
         for (const id of ids) this.api.job(id).pipe(catchError(() => of(null))).subscribe((job: Job | null) => { if (job) this.jobTitles = {...this.jobTitles, [id]: job.title}; });
       },
       error: error => { this.error = apiError(error, 'Your applications could not be loaded.'); this.loading = false; }

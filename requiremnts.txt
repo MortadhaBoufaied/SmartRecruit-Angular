@@ -1,0 +1,1085 @@
+# SmartRecruit Frontend Complete Requirements Specification
+
+**Purpose:** definitive implementation checklist for the web frontend based on the SmartRecruit documentation and all backend service boundaries.
+
+**Recommended stack from the project architecture:** Angular, TypeScript, Angular Router, Angular HttpClient, Reactive Forms, route guards, HTTP interceptors, and a component library such as Angular Material. The frontend must call backend APIs only through the API Gateway.
+
+---
+
+## 1. Frontend application architecture
+
+```text
+src/app/
+├── core/
+│   ├── auth/
+│   ├── guards/
+│   ├── interceptors/
+│   ├── api/
+│   ├── errors/
+│   └── layout/
+├── shared/
+│   ├── components/
+│   ├── forms/
+│   ├── models/
+│   ├── pipes/
+│   └── utilities/
+├── features/
+│   ├── public-jobs/
+│   ├── authentication/
+│   ├── profile/
+│   ├── candidate/
+│   ├── recruiter/
+│   ├── administrator/
+│   ├── subscriptions/
+│   ├── interviews/
+│   ├── notifications/
+│   └── analytics/
+└── app.routes.ts
+```
+
+### Mandatory core services
+
+- `AuthService`: registration, login, logout, current user, role/status helpers.
+- `TokenStorageService`: temporary JWT persistence. Prefer memory/session storage over unrestricted local storage.
+- `ApiClient`: gateway base URL, typed HTTP methods, query parameter creation.
+- `AuthInterceptor`: adds `Authorization: Bearer <token>` to protected requests.
+- `ApiErrorInterceptor`: converts backend `ApiError` into consistent UI errors.
+- `NotificationBadgeService`: unread notification count and refresh.
+- `FileDownloadService`: downloads private CV/proof files as authenticated blobs.
+- `PaginationService`: shared page, size, sort and filter handling.
+- `SessionService`: handles token expiry and redirects to sign-in.
+
+### Mandatory guards
+
+- `authGuard`: requires a valid authentication state.
+- `guestGuard`: prevents authenticated users from returning to sign-in/sign-up.
+- `candidateGuard`: requires `CANDIDATE`.
+- `recruiterGuard`: requires `RECRUITER` and active account.
+- `adminGuard`: requires `PLATFORM_ADMINISTRATOR`.
+- `pendingRecruiterGuard`: displays approval-pending or rejected state rather than recruiter features.
+
+---
+
+## 2. Roles and account states
+
+### Roles
+
+```text
+CANDIDATE
+RECRUITER
+PLATFORM_ADMINISTRATOR
+```
+
+### Account states
+
+```text
+ACTIVE
+PENDING
+REJECTED
+INACTIVE or suspended, if exposed by the final backend
+```
+
+### Role behavior
+
+- Anonymous users can browse and search public job offers and view offer details.
+- Applying requires authentication. Anonymous users are redirected to sign-in and returned to the selected offer afterward.
+- Candidates manage profile, CVs, applications, recommendations, subscriptions, interviews and notifications.
+- Recruiters manage authorized businesses, offers, applications, candidate details/CVs, subscriptions, interviews, notifications and analytics.
+- Administrators manage users, recruiter approval, businesses and subscription plans/company subscriptions.
+- UI hiding is not security. Backend authorization remains authoritative.
+
+---
+
+## 3. Global layout and navigation
+
+### Public header
+
+- SmartRecruit logo and home link.
+- Job search/timeline link.
+- Pricing/plans link.
+- Sign-in and registration actions.
+- Responsive mobile menu.
+
+### Authenticated header/sidebar
+
+- Role-specific navigation.
+- Current-user avatar or initials and profile menu.
+- Notification bell with unread count.
+- Subscription badge/plan.
+- Logout action.
+- Collapsible mobile navigation.
+
+### Global UI states
+
+Every data page must support:
+
+- initial loading skeleton;
+- empty state with meaningful call to action;
+- API error state with retry;
+- permission-denied state;
+- pagination and filter preservation in URL query parameters;
+- confirmation dialog for destructive actions;
+- success/error toast;
+- responsive desktop, tablet and mobile layouts.
+
+### Global pages
+
+```text
+/
+/jobs
+/jobs/:jobId
+/plans
+/auth/login
+/auth/register/candidate
+/auth/register/recruiter
+/auth/pending-approval
+/auth/rejected
+/unauthorized
+/not-found
+```
+
+---
+
+## 4. Authentication screens
+
+### Candidate registration
+
+Fields:
+
+- email;
+- password;
+- password confirmation, frontend-only;
+- full name;
+- phone;
+- address;
+- city;
+- state;
+- country;
+- postal code;
+- terms/privacy agreement.
+
+Behavior:
+
+- Submit JSON to `POST /api/v1/auth/register/candidate`.
+- Validate required fields, email syntax, password rules and matching confirmation.
+- Candidate normally becomes `ACTIVE`.
+- On success, redirect to login or automatically sign in only if backend behavior explicitly supports it.
+- Handle `409 EMAIL_ALREADY_REGISTERED` inline.
+
+### Recruiter registration
+
+Use the same profile fields plus employment proof.
+
+Employment-proof rules:
+
+- multipart field `registration`: JSON blob;
+- multipart field `employmentProof`: file;
+- allowed types: PDF, JPEG and PNG;
+- maximum size: 10 MB;
+- show selected filename, size, remove/replace action and upload progress;
+- submit to `POST /api/v1/auth/register/recruiter`;
+- successful account state is `PENDING`;
+- redirect to pending-approval page.
+
+### Login
+
+Fields:
+
+- email;
+- password;
+- show/hide password;
+- optional remember-me UI only if its security behavior is explicitly implemented.
+
+Integration:
+
+```text
+POST /api/v1/auth/login
+Response: accessToken, tokenType, expiresAt or expiresIn
+```
+
+After login:
+
+1. Store authentication state.
+2. Load `/api/v1/users/me` or role-specific profile.
+3. Redirect by role and account status.
+4. Restore a saved return URL when appropriate.
+
+### Logout and expiry
+
+- Clear JWT and cached user data.
+- Redirect to login.
+- A `401` response must trigger one controlled logout flow, not repeated dialogs.
+- Do not implement an automatic token refresh unless the backend exposes a refresh endpoint.
+
+---
+
+## 5. Profile management
+
+### Shared profile page
+
+```text
+/profile
+```
+
+Display and edit:
+
+- immutable email unless backend permits changing it;
+- full name;
+- phone;
+- address;
+- city;
+- state;
+- country;
+- postal code;
+- role;
+- account status;
+- creation date.
+
+APIs:
+
+```text
+GET   /api/v1/users/me
+PATCH /api/v1/users/me
+GET   /api/v1/recruiters/me
+PATCH /api/v1/recruiters/me
+```
+
+Use the recruiter-specific route only when present in the final OpenAPI contract. Disable unsupported fields rather than silently sending them.
+
+---
+
+## 6. Public job timeline and search
+
+### Job timeline page
+
+```text
+/jobs?q=&location=&contractType=&page=&size=&sort=
+```
+
+Required UI:
+
+- LinkedIn-style job cards;
+- search by title/keyword;
+- location filter;
+- contract-type filter;
+- newest/relevance sort if supported;
+- pagination or infinite loading with accessible fallback;
+- business/company name;
+- job title, location, contract type, publication date and description excerpt;
+- selected job details panel on desktop;
+- dedicated details page on mobile.
+
+APIs:
+
+```text
+GET /api/v1/jobs
+GET /api/v1/jobs/{jobId}
+```
+
+### Job details
+
+Display:
+
+- title;
+- company/business;
+- full description;
+- location;
+- contract type;
+- publication/update date;
+- open/closed state;
+- apply button.
+
+Rules:
+
+- Anonymous apply redirects to login and preserves return URL.
+- Candidate can apply only to a published/open offer.
+- Recruiters and administrators must not see a misleading candidate apply action.
+- Closed/deleted offers must clearly disable applications.
+
+---
+
+## 7. Candidate area
+
+### Candidate dashboard
+
+```text
+/candidate/dashboard
+```
+
+Widgets:
+
+- profile completeness;
+- CV count and current/default CV;
+- applications by status;
+- upcoming interviews;
+- unread notifications;
+- current subscription and usage limits;
+- recommended/recent jobs when available.
+
+### CV management
+
+```text
+/candidate/cvs
+/candidate/cvs/:cvId
+```
+
+Functions:
+
+- list uploaded CV versions;
+- upload CV;
+- display filename, type, size and upload date;
+- select a CV during application;
+- authenticated view/download when backend supports it;
+- delete owned CV with confirmation;
+- display plan limit and prevent upload when limit is reached;
+- ATS scan button and outcome when that later endpoint is active.
+
+APIs:
+
+```text
+GET    /api/v1/candidate/cvs
+POST   /api/v1/candidate/cvs
+GET    /api/v1/candidate/cvs/{cvId}
+DELETE /api/v1/candidate/cvs/{cvId}
+POST   /api/v1/candidate/cvs/{cvId}/ats-scan
+GET    /api/v1/candidate/recommendations
+```
+
+Upload must use `multipart/form-data`. Do not expose MinIO object keys or public bucket URLs.
+
+### Job application flow
+
+Application modal/page must:
+
+1. Show selected job summary.
+2. Load the candidate's CVs.
+3. Require one CV selection.
+4. Submit `jobId` and `candidateCvId`.
+5. Prevent accidental double submission.
+6. Show duplicate application or closed-offer error clearly.
+7. Redirect to application details after success.
+
+```text
+POST /api/v1/applications
+```
+
+### Candidate application timeline
+
+```text
+/candidate/applications
+/candidate/applications/:applicationId
+```
+
+Display:
+
+- job and company;
+- CV used;
+- application date;
+- current status;
+- chronological status timeline;
+- status badge.
+
+Statuses to support:
+
+```text
+PENDING
+HIRED
+REJECTED
+UNAVAILABLE
+```
+
+APIs:
+
+```text
+GET /api/v1/candidate/applications
+GET /api/v1/candidate/applications/{applicationId}
+```
+
+### Candidate recommendations
+
+```text
+/candidate/recommendations
+```
+
+Show job, score, reason and linked CV. Treat recommendations as unavailable gracefully while the Candidate/AI implementation is not active.
+
+---
+
+## 8. Recruiter area
+
+### Recruiter dashboard
+
+```text
+/recruiter/dashboard
+```
+
+Widgets:
+
+- active businesses;
+- published/draft/closed offers;
+- recent applications;
+- application counts by status;
+- upcoming interviews;
+- unread notifications;
+- subscription status/limits;
+- analytics preview.
+
+### Authorized businesses
+
+```text
+/recruiter/businesses
+/recruiter/businesses/:businessId
+/recruiter/businesses/:businessId/edit
+```
+
+Functions:
+
+- list only authorized businesses;
+- view details;
+- edit permitted fields;
+- show active/inactive state;
+- block unauthorized access.
+
+APIs:
+
+```text
+GET   /api/v1/recruiter/businesses
+GET   /api/v1/recruiter/businesses/{businessId}
+PATCH /api/v1/recruiter/businesses/{businessId}
+```
+
+### Job-offer management
+
+```text
+/recruiter/jobs
+/recruiter/jobs/new
+/recruiter/jobs/:jobId
+/recruiter/jobs/:jobId/edit
+```
+
+Offer editor fields must follow OpenAPI, including at minimum:
+
+- business;
+- title;
+- description;
+- location;
+- contract type;
+- status/publication action.
+
+Functions:
+
+- list/filter recruiter offers;
+- create draft or published offer;
+- view details;
+- update offer;
+- publish/reopen;
+- close;
+- delete with confirmation;
+- show application count;
+- preserve applications when an offer becomes unavailable.
+
+APIs:
+
+```text
+GET    /api/v1/recruiter/jobs
+POST   /api/v1/recruiter/jobs
+GET    /api/v1/recruiter/jobs/{jobId}
+PATCH  /api/v1/recruiter/jobs/{jobId}
+POST   /api/v1/recruiter/jobs/{jobId}/close
+POST   /api/v1/recruiter/jobs/{jobId}/reopen
+DELETE /api/v1/recruiter/jobs/{jobId}
+```
+
+### Recruiter applications
+
+```text
+/recruiter/applications
+/recruiter/applications/:applicationId
+```
+
+List columns:
+
+- candidate full name;
+- email when authorized;
+- applied position;
+- company name;
+- application date;
+- status;
+- actions.
+
+Details:
+
+- candidate permitted profile information;
+- offer and company;
+- submitted CV;
+- authenticated view/download CV;
+- status/timeline;
+- update-status action;
+- delete action where documented.
+
+APIs:
+
+```text
+GET    /api/v1/recruiter/applications
+GET    /api/v1/recruiter/applications/{applicationId}
+PATCH  /api/v1/recruiter/applications/{applicationId}/status
+DELETE /api/v1/recruiter/applications/{applicationId}
+```
+
+Only applications belonging to authorized company offers may be shown or modified.
+
+---
+
+## 9. Administrator area
+
+### Administrator dashboard
+
+```text
+/admin/dashboard
+```
+
+Show:
+
+- total users by role/status;
+- pending recruiter approvals;
+- active/inactive businesses;
+- plan/subscription summary;
+- recent administrative activity;
+- platform-level status indicators when available.
+
+### User management
+
+```text
+/admin/users
+/admin/users/:userId
+```
+
+Functions:
+
+- searchable/filterable user list;
+- filters by role, status and date;
+- user details;
+- permitted profile/account updates;
+- activate/deactivate/suspend when backend supports it;
+- clear role and account-status badges.
+
+```text
+GET   /api/v1/admin/users
+GET   /api/v1/admin/users/{userId}
+PATCH /api/v1/admin/users/{userId}
+```
+
+### Recruiter approval
+
+```text
+/admin/recruiters/pending
+/admin/recruiters/:userId/review
+```
+
+Review page:
+
+- recruiter profile;
+- submitted employment proof;
+- authenticated preview/download;
+- approve button;
+- reject dialog with mandatory reason;
+- completed approval/rejection feedback.
+
+```text
+POST /api/v1/admin/recruiters/{userId}/approve
+POST /api/v1/admin/recruiters/{userId}/reject
+```
+
+### Business administration
+
+```text
+/admin/businesses
+/admin/businesses/new
+/admin/businesses/:businessId
+/admin/businesses/:businessId/edit
+```
+
+Functions:
+
+- list all registered businesses;
+- view details;
+- create;
+- update;
+- activate/deactivate;
+- delete with destructive confirmation.
+
+Use the final Recruitment OpenAPI contract for exact `/api/v1/admin/businesses` operations.
+
+---
+
+## 10. Notification system
+
+```text
+/notifications
+```
+
+UI requirements:
+
+- chronological list;
+- unread items visually distinct;
+- title, content and date;
+- notification type icon;
+- mark as read;
+- mark as unread;
+- delete owned notification;
+- pagination;
+- unread header badge;
+- deep-link to related job/application/interview where payload supports it.
+
+APIs:
+
+```text
+GET    /api/v1/notifications
+PATCH  /api/v1/notifications/{notificationId}/read
+PATCH  /api/v1/notifications/{notificationId}/unread
+DELETE /api/v1/notifications/{notificationId}
+```
+
+Initially use polling or refresh-on-navigation unless the backend explicitly exposes WebSocket or Server-Sent Events.
+
+---
+
+## 11. Subscription and plan UI
+
+### Public pricing
+
+```text
+/plans
+```
+
+Present candidate and recruiter/company plans, feature comparisons, prices, billing period and limits.
+
+```text
+GET /api/v1/subscriptions/plans
+```
+
+### Candidate subscription
+
+```text
+/candidate/subscription
+/candidate/subscription/history
+```
+
+```text
+GET    /api/v1/candidate/subscription
+POST   /api/v1/candidate/subscription
+POST   /api/v1/candidate/subscription/upgrade
+POST   /api/v1/candidate/subscription/downgrade
+POST   /api/v1/candidate/subscription/renew
+POST   /api/v1/candidate/subscription/cancel
+GET    /api/v1/candidate/subscription/history
+```
+
+### Recruiter subscription
+
+```text
+/recruiter/subscription
+/recruiter/subscription/history
+```
+
+Use the corresponding `/api/v1/recruiter/subscription...` endpoints.
+
+### Administrator subscription management
+
+```text
+/admin/subscriptions/plans
+/admin/subscriptions/companies
+```
+
+```text
+GET   /api/v1/admin/subscription/plans
+POST  /api/v1/admin/subscription/plans
+PATCH /api/v1/admin/subscription/plans/{planId}
+GET   /api/v1/admin/subscription/company-subscriptions
+PATCH /api/v1/admin/subscription/company-subscriptions/{subscriptionId}
+```
+
+Required statuses should include active, cancelled, expired and suspended when exposed by OpenAPI. Always show effective date, renewal date, price, plan and history. Payment UI must not be invented until the backend specifies its provider and checkout contract.
+
+---
+
+## 12. Interview management
+
+### Recruiter interviews
+
+```text
+/recruiter/interviews
+/recruiter/interviews/calendar
+/recruiter/interviews/new
+/recruiter/interviews/:interviewId
+```
+
+Functions:
+
+- list and calendar views;
+- schedule interview for an application;
+- external Zoom/Google Meet-style URL;
+- date/time with explicit timezone;
+- update/reschedule;
+- cancel;
+- mark done;
+- approve/reject candidate delay requests.
+
+```text
+GET   /api/v1/recruiter/interviews
+POST  /api/v1/recruiter/interviews
+GET   /api/v1/recruiter/interviews/{interviewId}
+PATCH /api/v1/recruiter/interviews/{interviewId}
+POST  /api/v1/recruiter/interviews/{interviewId}/cancel
+POST  /api/v1/recruiter/interviews/{interviewId}/done
+POST  /api/v1/recruiter/interviews/{interviewId}/delay-request/approve
+POST  /api/v1/recruiter/interviews/{interviewId}/delay-request/reject
+```
+
+### Candidate interviews
+
+```text
+/candidate/interviews
+/candidate/interviews/:interviewId
+```
+
+Functions:
+
+- list upcoming/past interviews;
+- details and external meeting link;
+- cancel;
+- request delay with proposed date/time;
+- display delay-request state.
+
+```text
+GET  /api/v1/candidate/interviews
+GET  /api/v1/candidate/interviews/{interviewId}
+POST /api/v1/candidate/interviews/{interviewId}/cancel
+POST /api/v1/candidate/interviews/{interviewId}/delay-request
+```
+
+Do not embed or host video. Open the external meeting URL safely using `noopener,noreferrer`.
+
+---
+
+## 13. Recruiter analytics
+
+```text
+/recruiter/analytics
+/recruiter/analytics/offers
+/recruiter/analytics/applications
+```
+
+Dashboard should include:
+
+- overview KPI cards;
+- offers by status;
+- applications by status;
+- application/recruitment funnel;
+- date-range filter;
+- offer/business filter;
+- accessible chart alternatives or data tables;
+- PDF export with loading and download feedback.
+
+```text
+GET /api/v1/recruiter/analytics/overview
+GET /api/v1/recruiter/analytics/offers
+GET /api/v1/recruiter/analytics/applications
+GET /api/v1/recruiter/analytics/export/pdf
+```
+
+Treat export as a binary `Blob`, use the server filename if provided and revoke temporary object URLs.
+
+---
+
+## 14. API integration contract
+
+### Base URL
+
+```text
+Development: http://localhost:8080
+API prefix: /api/v1
+```
+
+The frontend must not directly call individual service ports in normal operation.
+
+### Authorization header
+
+```http
+Authorization: Bearer <JWT>
+```
+
+### JWT claims used by frontend
+
+```text
+sub
+user_id
+roles
+exp
+iss
+```
+
+The frontend may use claims for navigation convenience, but `/users/me` is the authoritative user profile.
+
+### Standard status handling
+
+- `200`: successful read/update.
+- `201`: successful creation/upload.
+- `204`: successful deletion without a body.
+- `400`: validation or invalid state.
+- `401`: token missing, invalid or expired.
+- `403`: authenticated but forbidden.
+- `404`: resource no longer exists or is inaccessible.
+- `409`: conflict, such as duplicate email/application.
+- `413`: uploaded file too large, if emitted by gateway/server.
+- `415`: unsupported media type.
+- `429`: rate limit, if enabled.
+- `502/503`: storage or downstream service unavailable.
+
+Expected error shape:
+
+```json
+{
+  "timestamp": "2026-10-15T12:00:00Z",
+  "status": 400,
+  "code": "VALIDATION_ERROR",
+  "message": "Readable message",
+  "path": "/api/v1/..."
+}
+```
+
+### Contract generation
+
+- Fetch each service OpenAPI JSON from `/v3/api-docs` during development.
+- Generate TypeScript models/clients using OpenAPI Generator or Orval.
+- Do not manually guess enum values, property names or request bodies.
+- Regenerate clients when backend contracts change.
+
+---
+
+## 15. Forms and validation
+
+- Use Angular Reactive Forms.
+- Show field errors after touch/submit, not immediately on first render.
+- Mirror backend constraints without replacing server validation.
+- Trim ordinary text fields, but never modify passwords.
+- Disable submit while request is running.
+- Preserve entered values after recoverable errors.
+- Validate dates against current time and business rules.
+- Validate URLs for external meeting links.
+- Validate file extension, MIME type and size before upload.
+- Display backend field/global errors near the relevant control.
+
+---
+
+## 16. Security requirements
+
+- Never include JWTs in URLs, logs, analytics or error-report payloads.
+- Never render user HTML without sanitization.
+- Do not expose MinIO object keys as public URLs.
+- Use authenticated blob downloads for CV and employment proof.
+- Enforce role guards and ownership-aware UI, while relying on backend security.
+- Use `noopener,noreferrer` for external meeting links.
+- Do not persist passwords, employment proofs or CV data in browser caches.
+- Clear sensitive client state on logout and `401`.
+- Avoid dangerous `innerHTML` usage.
+- Add a strict Content Security Policy at deployment.
+- Prevent duplicate mutations with disabled buttons and idempotent backend behavior where supported.
+
+---
+
+## 17. Accessibility, responsiveness and UX
+
+Target WCAG 2.1 AA:
+
+- keyboard-accessible navigation, dialogs, menus and forms;
+- visible focus indicators;
+- semantic headings and landmarks;
+- labels connected to every input;
+- useful alternative text;
+- sufficient text/background contrast;
+- status changes announced through an ARIA live region;
+- charts accompanied by accessible values/tables;
+- do not communicate application status by color alone;
+- mobile layouts from approximately 320 px wide;
+- tables become cards or horizontally scroll without hiding actions.
+
+---
+
+## 18. Frontend data models
+
+At minimum, generate or define:
+
+```text
+User
+UserRole
+AccountStatus
+LoginRequest
+TokenResponse
+CandidateRegistrationRequest
+RecruiterRegistrationRequest
+UpdateProfileRequest
+Business
+BusinessMember
+BusinessStatus
+JobOffer
+JobStatus
+Application
+ApplicationStatus
+CandidateCv
+AtsScan
+Recommendation
+Notification
+SubscriptionPlan
+Subscription
+SubscriptionHistory
+Invoice
+Interview
+InterviewStatus
+DelayRequest
+AnalyticsOverview
+PagedResponse<T>
+ApiError
+```
+
+All identifiers are UUID strings. Dates from the API should remain ISO-8601 strings at the transport boundary and be formatted in the presentation layer.
+
+---
+
+## 19. Testing requirements
+
+### Unit tests
+
+- validators and form mappers;
+- auth/token handling;
+- role/status helpers;
+- error mapping;
+- guards;
+- upload constraints;
+- date/time formatting.
+
+### Component tests
+
+- login and registration;
+- job filters and details;
+- CV upload/delete;
+- application submission;
+- recruiter offer editor;
+- application status update;
+- notification read/unread/delete;
+- recruiter approval;
+- subscription controls;
+- interview delay request.
+
+### Integration tests with mocked HTTP
+
+- correct API URL and verb;
+- bearer token attachment;
+- multipart field names;
+- pagination/query parameters;
+- `400`, `401`, `403`, `404`, `409` and service-unavailable behavior;
+- binary downloads.
+
+### End-to-end journeys
+
+1. Candidate registers, logs in, uploads CV, finds job, applies and sees application.
+2. Recruiter registers, remains pending, administrator approves, recruiter logs in.
+3. Recruiter creates/updates/publishes an offer and manages an application.
+4. Candidate and recruiter receive notifications and modify read state.
+5. Recruiter schedules interview; candidate requests delay; recruiter resolves it.
+6. Administrator reviews users/businesses/subscriptions.
+
+Use Playwright or Cypress for E2E tests and include role-specific test accounts in non-production seed data.
+
+---
+
+## 20. Environment and deployment files
+
+Required frontend files:
+
+```text
+src/environments/environment.ts
+src/environments/environment.development.ts
+Dockerfile
+nginx.conf
+.dockerignore
+.env.example or documented build arguments
+```
+
+Environment values must include only public configuration:
+
+```text
+apiBaseUrl
+production flag
+optional application version
+```
+
+Never place `IDENTITY_JWT_SECRET`, database credentials, MinIO credentials or provider secrets in the frontend bundle.
+
+Nginx should:
+
+- serve the Angular SPA;
+- redirect unknown client routes to `index.html`;
+- set security headers;
+- enable compression and immutable caching for hashed assets;
+- avoid long caching for `index.html`.
+
+---
+
+## 21. Definition of done
+
+A frontend feature is complete only when:
+
+- route and role guard exist;
+- desktop and mobile UI exist;
+- typed API integration exists;
+- loading, empty, success and error states exist;
+- client and server validation errors are handled;
+- ownership/authorization behavior is respected;
+- accessibility basics pass;
+- unit/component tests exist;
+- the relevant E2E journey passes;
+- no secrets or direct service URLs are embedded;
+- the implementation matches current OpenAPI schemas.
+
+---
+
+## 22. Implementation priority
+
+### Phase A: Sprint 1 and Sprint 2 frontend
+
+1. Application shell, API client, interceptor and guards.
+2. Login and candidate/recruiter registration.
+3. Pending/rejected recruiter states.
+4. Profile pages.
+5. Public job timeline, search and details.
+6. Candidate CV management.
+7. Candidate application flow and timeline.
+8. Recruiter businesses and offers.
+9. Recruiter applications and status updates/deletion.
+10. Administrator users, recruiter approval and businesses.
+11. Notification inbox/read/unread/delete.
+12. Complete responsive and E2E validation.
+
+### Phase B: later service frontends
+
+1. Subscription workflows.
+2. Interview/calendar workflows.
+3. ATS scans and recommendations.
+4. Recruiter analytics and PDF export.
+
+---
+
+## 23. Contract discrepancies to resolve before implementation
+
+The uploaded services export appears older/incomplete for several business services, while the documentation defines the intended full API. Therefore:
+
+- treat running `/v3/api-docs` output as the exact technical contract;
+- treat this specification as the required product scope;
+- do not assume a documented endpoint is already implemented;
+- feature-flag or hide later-phase screens until their API is available;
+- confirm exact request/response schemas for business, application, CV, subscription, interview, notification and analytics endpoints;
+- confirm whether recruiter profile uses `/users/me` or `/recruiters/me`;
+- confirm the final application deletion operation and status transitions;
+- confirm private CV/employment-proof download endpoints;
+- confirm plan limits and prices from backend data, not frontend constants.

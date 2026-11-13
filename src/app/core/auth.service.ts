@@ -1,6 +1,6 @@
 import {HttpClient} from '@angular/common/http';
 import {Injectable, computed, signal} from '@angular/core';
-import {tap} from 'rxjs';
+import {catchError, of, switchMap, tap} from 'rxjs';
 import {environment} from '../../environments/environment';
 import {RegisterRequest, TokenResponse, UserView} from '../models/api.models';
 import {TokenStorageService} from './token-storage.service';
@@ -16,7 +16,7 @@ export class AuthService {
 
   login(email: string, password: string) {
     return this.http.post<TokenResponse>(`${this.api}/auth/login`, {email, password})
-      .pipe(tap(response => this.tokens.set(response.accessToken)));
+      .pipe(tap(response => this.tokens.set(response.accessToken)), switchMap(() => this.me().pipe(catchError(() => of(null)))));
   }
 
   registerCandidate(value: RegisterRequest) {
@@ -46,4 +46,7 @@ export class AuthService {
   }
 
   hasRole(role: string) { return this.roles().includes(role as any); }
+
+  /** Where a user lands after signing in. */
+  home() { return this.hasRole('PLATFORM_ADMINISTRATOR') ? '/admin' : this.hasRole('RECRUITER') ? '/recruiter' : '/dashboard'; }
 }

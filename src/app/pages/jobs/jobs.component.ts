@@ -14,7 +14,7 @@ import { RecruitmentApiService } from '../../services/recruitment-api.service';
   template: `
     <div class="public-shell">
       <a class="skip-link" href="#opportunities">Skip to job results</a>
-      <header class="public-header">
+      <header class="public-header" *ngIf="!auth.authenticated()">
         <a class="brand" routerLink="/jobs" aria-label="SmartRecruit home">
           <i class="brand-mark">SR</i><span class="brand-copy"><span class="brand-name">SmartRecruit</span><small class="brand-caption">Find work that fits</small></span>
         </a>
@@ -68,11 +68,12 @@ import { RecruitmentApiService } from '../../services/recruitment-api.service';
 
           <div class="jobs-grid" *ngIf="!loading && jobs.length">
             <article class="job-card" *ngFor="let job of jobs; trackBy: trackJob">
-              <div class="job-card-top"><span class="job-company-mark" aria-hidden="true">{{companyInitial(job.title)}}</span><span class="pill neutral">{{job.contractType || 'Opportunity'}}</span></div>
-              <h3 class="job-card-title">{{job.title}}</h3>
+              <div class="job-card-top"><span class="job-company-mark" aria-hidden="true">{{companyInitial(job.businessName || job.title)}}</span><span class="pill neutral">{{job.contractType || 'Opportunity'}}</span></div>
+              <h3 class="job-card-title"><a [routerLink]="['/jobs', job.id]">{{job.title}}</a></h3>
+              <p class="job-card-company" *ngIf="job.businessName">{{job.businessName}}<span *ngIf="job.businessIndustry"> · {{job.businessIndustry}}</span></p>
               <div class="job-card-meta"><span aria-hidden="true">⌖</span><span>{{job.location || 'Location not specified'}}</span><span *ngIf="job.publishedAt">· {{job.publishedAt | date:'mediumDate'}}</span></div>
               <p class="job-card-description" [class.expanded]="expandedJobIds.has(job.id)">{{job.description}}</p>
-              <button class="link-button job-details-toggle" type="button" (click)="toggleDetails(job.id)" [attr.aria-expanded]="expandedJobIds.has(job.id)">{{expandedJobIds.has(job.id)?'Show less':'Read full description'}}</button>
+              <a class="link-button job-details-toggle" [routerLink]="['/jobs', job.id]">View role details →</a>
               <div class="job-card-footer">
                 <span class="job-posted">{{job.publishedAt ? ('Posted ' + (job.publishedAt | date:'mediumDate')) : 'Published opportunity'}}</span>
                 <ng-container *ngIf="auth.hasRole('CANDIDATE'); else otherAudience">
@@ -151,7 +152,7 @@ export class JobsComponent implements OnInit {
   companyInitial(title: string) { return (title || 'SR').trim().slice(0, 1).toUpperCase(); }
   hasApplied(id: string) { return this.appliedIds.has(id); }
   toggleDetails(id: string) { const expanded = new Set(this.expandedJobIds); expanded.has(id) ? expanded.delete(id) : expanded.add(id); this.expandedJobIds = expanded; }
-  applyReturnUrl(jobId: string) { return `/jobs?apply=${encodeURIComponent(jobId)}`; }
+  applyReturnUrl(jobId: string) { return `/jobs/${encodeURIComponent(jobId)}`; }
 
   load() {
     this.loading = true;

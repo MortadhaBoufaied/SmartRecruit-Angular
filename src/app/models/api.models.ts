@@ -64,6 +64,12 @@ export interface Job {
   updatedAt: string;
   publishedAt?: string;
   expiresAt?: string;
+  businessName?: string;
+  businessIndustry?: string;
+  businessCity?: string;
+  businessCountry?: string;
+  businessWebsite?: string;
+  businessDescription?: string;
 }
 export type JobRequest = Pick<Job, 'businessId' | 'title' | 'description' | 'location' | 'contractType' | 'expiresAt'>;
 
@@ -73,6 +79,9 @@ export interface Application {
   candidateId: string;
   candidateCvId: string;
   message?: string;
+  jobTitle?: string;
+  candidateName?: string;
+  candidateEmail?: string;
   status: 'PENDING' | 'REVIEWING' | 'INTERVIEW' | 'HIRED' | 'REJECTED' | 'UNAVAILABLE';
   createdAt: string;
   updatedAt: string;
@@ -113,12 +122,15 @@ export interface JobRecommendation {
 
 export interface Notification {
   id: string;
-  recipientUserId: string;
-  sourceEventId?: string;
-  eventType?: string;
-  type: string;
+  recipientEmail: string;
+  recipientRole?: string;
   title: string;
-  content: string;
+  message: string;
+  // Alias kept for older components (same value as `message`).
+  content?: string;
+  type: string;
+  eventType?: string;
+  read: boolean;
   readAt?: string;
   createdAt: string;
 }
@@ -183,9 +195,16 @@ export interface Interview {
   candidateId: string;
   recruiterId: string;
   jobId?: string;
+  // The backend does not return these yet; UI falls back to defaults.
+  jobTitle?: string;
+  candidateName?: string;
   scheduledAt: string;
+  durationMinutes?: number;
   externalMeetingUrl?: string;
-  status: string;
+  notes?: string;
+  status: 'SCHEDULED' | 'COMPLETED' | 'CANCELLED' | string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface AnalyticsOverview {
@@ -222,6 +241,7 @@ export interface Page<T> {
 export interface JwtPayload {
   sub?: string;
   user_id?: string;
+  name?: string;
   roles?: Role[];
   exp?: number;
   iss?: string;

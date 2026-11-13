@@ -53,11 +53,10 @@ type RecruiterTab = 'jobs' | 'applications' | 'businesses';
       <div class="empty-state" *ngIf="!loading && !applications.length"><div class="empty-illustration" aria-hidden="true">◷</div><h3>No applications to review</h3><p>Applications for your published roles will appear here.</p><button class="secondary" type="button" (click)="setTab('jobs')">Review job offers</button></div>
       <div class="application-list" *ngIf="applications.length">
         <article class="application-card" *ngFor="let application of applications; trackBy: trackApplication">
-          <div class="application-person"><span class="avatar-light" aria-hidden="true">{{application.candidateId.slice(0,1).toUpperCase()}}</span><div><h3>Candidate <span>{{application.candidateId.slice(0,8)}}</span></h3><p>Applied {{application.createdAt | date:'mediumDate'}}</p></div></div>
-          <div class="application-role"><small>ROLE</small><strong>{{jobTitle(application.jobId)}}</strong></div>
-          <div class="application-role"><small>CV REFERENCE</small><strong>{{application.candidateCvId.slice(0,8)}}</strong></div>
+          <div class="application-person"><span class="avatar-light" aria-hidden="true">{{(application.candidateName || 'C').slice(0,1).toUpperCase()}}</span><div><h3>{{application.candidateName || 'Candidate ' + application.candidateId.slice(0,8)}}</h3><p><a *ngIf="application.candidateEmail" [href]="'mailto:' + application.candidateEmail">{{application.candidateEmail}}</a><span *ngIf="!application.candidateEmail">Applied {{application.createdAt | date:'mediumDate'}}</span></p><p *ngIf="application.candidateEmail">Applied {{application.createdAt | date:'mediumDate'}}</p></div></div>
+          <div class="application-role"><small>ROLE</small><strong>{{application.jobTitle || jobTitle(application.jobId)}}</strong><p class="application-message" *ngIf="application.message">“{{application.message}}”</p></div>
           <div class="application-stage"><label [for]="'status-'+application.id">Stage</label><select [id]="'status-'+application.id" [(ngModel)]="applicationStatus[application.id]" [ngModelOptions]="{standalone:true}"><option *ngFor="let status of applicationStatuses" [value]="status">{{statusLabel(status)}}</option></select></div>
-          <button class="secondary" type="button" (click)="saveApplicationStatus(application)" [disabled]="busyId===application.id || applicationStatus[application.id]===application.status">{{busyId===application.id?'Saving…':'Save stage'}}</button>
+          <div class="actions"><button class="secondary" type="button" (click)="saveApplicationStatus(application)" [disabled]="busyId===application.id || applicationStatus[application.id]===application.status">{{busyId===application.id?'Saving…':'Save stage'}}</button><a class="button primary" *ngIf="application.status!=='REJECTED' && application.status!=='UNAVAILABLE'" routerLink="/interviews" [queryParams]="{applicationId: application.id}">Schedule interview</a></div>
         </article>
       </div>
     </section>
@@ -100,7 +99,7 @@ type RecruiterTab = 'jobs' | 'applications' | 'businesses';
 })
 export class RecruiterComponent implements OnInit {
   tab: RecruiterTab = 'jobs';
-  readonly applicationStatuses = ['PENDING', 'REVIEWING', 'INTERVIEW', 'HIRED', 'REJECTED', 'UNAVAILABLE'];
+  readonly applicationStatuses = ['PENDING', 'REVIEWING', 'INTERVIEW', 'HIRED', 'REJECTED'];
   businesses: Business[] = [];
   jobs: Job[] = [];
   applications: Application[] = [];

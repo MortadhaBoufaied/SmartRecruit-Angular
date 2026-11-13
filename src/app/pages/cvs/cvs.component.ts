@@ -38,7 +38,7 @@ import { CvApiService } from '../../services/cv-api.service';
 
     <section class="recommendation-section" *ngIf="recommendations.length">
       <div class="section-heading"><div><span class="eyebrow">BASED ON YOUR PROFILE</span><h2>Roles to explore</h2><p>Suggestions are generated from your CV and available opportunity data.</p></div><a class="button secondary" routerLink="/jobs">Browse all roles</a></div>
-      <div class="recommendation-grid"><article class="recommendation-card" *ngFor="let item of recommendations"><div class="recommendation-top"><span class="job-company-mark" aria-hidden="true">{{item.title.slice(0,1).toUpperCase()}}</span><span class="match-score">{{item.score | number:'1.0-0'}}% match</span></div><h3>{{item.title}}</h3><p class="muted">{{item.location || 'Location not specified'}}</p><small>{{item.reason}}</small><a class="text-link" routerLink="/jobs" [queryParams]="{q:item.title}">Explore this role <span aria-hidden="true">→</span></a></article></div>
+      <div class="recommendation-grid"><article class="recommendation-card" *ngFor="let item of recommendations"><div class="recommendation-top"><span class="job-company-mark" aria-hidden="true">{{item.title.slice(0,1).toUpperCase()}}</span><span class="match-score">{{item.score | number:'1.0-0'}}% match</span></div><h3>{{item.title}}</h3><p class="muted">{{item.location || 'Location not specified'}}</p><small>{{item.reason}}</small><a class="text-link" [routerLink]="['/jobs', item.jobId]">View this role <span aria-hidden="true">→</span></a></article></div>
     </section>
   `
 })

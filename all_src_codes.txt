@@ -1,0 +1,335 @@
+﻿===== FILE: src\app\app.component.ts =====
+import {CommonModule} from '@angular/common';import {Component} from '@angular/core';import {RouterOutlet} from '@angular/router';import {ApiStatusService} from './core/api-status.service';import {PendingRequestsService} from './core/pending-requests.service';
+@Component({selector:'app-root',standalone:true,imports:[CommonModule,RouterOutlet],template:`<div class="global-progress" *ngIf="pending.active()"><i></i></div><router-outlet/><div class="toast" *ngIf="status.message()" [class.toast-error]="status.kind()==='error'">{{status.message()}}</div>`})export class AppComponent{constructor(public pending:PendingRequestsService,public status:ApiStatusService){}}
+
+
+===== FILE: src\app\app.config.ts =====
+import {ApplicationConfig} from '@angular/core';import {provideHttpClient,withInterceptors} from '@angular/common/http';import {provideRouter,withInMemoryScrolling} from '@angular/router';import {routes} from './app.routes';import {authInterceptor} from './core/auth.interceptor';import {loadingInterceptor} from './core/loading.interceptor';export const appConfig:ApplicationConfig={providers:[provideHttpClient(withInterceptors([loadingInterceptor,authInterceptor])),provideRouter(routes,withInMemoryScrolling({scrollPositionRestoration:'top'}))]};
+
+
+===== FILE: src\app\app.routes.ts =====
+import {Routes} from '@angular/router';import {authGuard,roleGuard} from './core/guards';import {ShellComponent} from './layout/shell.component';import {AuthComponent} from './pages/auth/auth.component';import {JobsComponent} from './pages/jobs/jobs.component';import {DashboardComponent} from './pages/dashboard/dashboard.component';import {ProfileComponent} from './pages/profile/profile.component';import {CvsComponent} from './pages/cvs/cvs.component';import {ApplicationsComponent} from './pages/applications/applications.component';import {RecruiterComponent} from './pages/recruiter/recruiter.component';import {AdminComponent} from './pages/admin/admin.component';import {NotificationsComponent} from './pages/notifications/notifications.component';
+export const routes:Routes=[{path:'login',component:AuthComponent},{path:'jobs',component:JobsComponent},{path:'',component:ShellComponent,canActivate:[authGuard],children:[{path:'dashboard',component:DashboardComponent},{path:'profile',component:ProfileComponent},{path:'cvs',component:CvsComponent,canActivate:[roleGuard(['CANDIDATE'])]},{path:'applications',component:ApplicationsComponent,canActivate:[roleGuard(['CANDIDATE'])]},{path:'recruiter',component:RecruiterComponent,canActivate:[roleGuard(['RECRUITER'])]},{path:'admin',component:AdminComponent,canActivate:[roleGuard(['PLATFORM_ADMINISTRATOR'])]},{path:'notifications',component:NotificationsComponent},{path:'',pathMatch:'full',redirectTo:'dashboard'}]},{path:'**',redirectTo:'jobs'}];
+
+
+===== FILE: src\app\core\api-error.ts =====
+import {HttpErrorResponse} from '@angular/common/http';
+export function apiError(error:unknown,fallback='The request could not be completed.'):string{
+ const e=error as HttpErrorResponse; const body=e?.error;
+ if(typeof body==='string'&&body.trim())return body;
+ return body?.detail||body?.message||body?.error||(!navigator.onLine?'No network connection.':e?.status===0?'The API Gateway is unavailable.':e?.status===403?'You do not have permission for this action.':e?.status===404?'The requested record no longer exists.':fallback);
+}
+
+
+===== FILE: src\app\core\api-status.service.ts =====
+import {Injectable,signal} from '@angular/core';
+@Injectable({providedIn:'root'})export class ApiStatusService{message=signal('');kind=signal<'success'|'error'>('success');private timer?:ReturnType<typeof setTimeout>;show(message:string,kind:'success'|'error'='success'){this.message.set(message);this.kind.set(kind);clearTimeout(this.timer);this.timer=setTimeout(()=>this.message.set(''),4500)}}
+
+
+===== FILE: src\app\core\auth.interceptor.ts =====
+import {HttpErrorResponse,HttpInterceptorFn} from '@angular/common/http';import {inject} from '@angular/core';import {Router} from '@angular/router';import {catchError,throwError,timer,retry} from 'rxjs';import {TokenStorageService} from './token-storage.service';
+export const authInterceptor:HttpInterceptorFn=(req,next)=>{const tokens=inject(TokenStorageService),router=inject(Router);const request=tokens.token?req.clone({setHeaders:{Authorization:`Bearer ${tokens.token}`}}):req;return next(request).pipe(retry({count:req.method==='GET'?1:0,delay:error=>error.status===0||error.status>=500?timer(400):throwError(()=>error)}),catchError((error:HttpErrorResponse)=>{if(error.status===401){tokens.clear();void router.navigate(['/login'],{queryParams:{returnUrl:router.url}})}return throwError(()=>error)}))};
+
+
+===== FILE: src\app\core\auth.service.ts =====
+import {Injectable,computed,signal} from '@angular/core';import {HttpClient} from '@angular/common/http';import {tap} from 'rxjs';import {environment} from '../../environments/environment';import {RegisterRequest,TokenResponse,UserView} from '../models/api.models';import {TokenStorageService} from './token-storage.service';
+@Injectable({providedIn:'root'}) export class AuthService{
+ private api=environment.apiBaseUrl; user=signal<UserView|null>(null); authenticated=computed(()=>!!this.tokens.token&&!this.tokens.expired); roles=computed(()=>this.tokens.roles);
+ constructor(private http:HttpClient,private tokens:TokenStorageService){}
+ login(email:string,password:string){return this.http.post<TokenResponse>(`${this.api}/auth/login`,{email,password}).pipe(tap(x=>this.tokens.set(x.accessToken)))}
+ registerCandidate(v:RegisterRequest){return this.http.post<UserView>(`${this.api}/auth/register/candidate`,v)}
+ registerRecruiter(v:RegisterRequest,file:File){const f=new FormData();f.append('registration',new Blob([JSON.stringify(v)],{type:'application/json'}));f.append('employmentProof',file,file.name);return this.http.post<UserView>(`${this.api}/auth/register/recruiter`,f)}
+ me(){return this.http.get<UserView>(`${this.api}/users/me`).pipe(tap(x=>this.user.set(x)))}
+ update(v:Partial<RegisterRequest>){return this.http.patch<UserView>(`${this.api}/users/me`,v).pipe(tap(x=>this.user.set(x)))}
+ logout(){this.tokens.clear();this.user.set(null)} hasRole(role:string){return this.roles().includes(role as any)}
+}
+
+
+===== FILE: src\app\core\guards.ts =====
+import {inject} from '@angular/core';import {CanActivateFn,Router} from '@angular/router';import {TokenStorageService} from './token-storage.service';
+export const authGuard:CanActivateFn=(_,state)=>{const t=inject(TokenStorageService),r=inject(Router);return t.token&&!t.expired||r.createUrlTree(['/login'],{queryParams:{returnUrl:state.url}})};
+export const roleGuard=(roles:string[]):CanActivateFn=>()=>{const t=inject(TokenStorageService),r=inject(Router);return roles.some(x=>t.roles.includes(x as any))||r.createUrlTree(['/dashboard'])};
+
+
+===== FILE: src\app\core\loading.interceptor.ts =====
+import {HttpInterceptorFn} from '@angular/common/http';import {inject} from '@angular/core';import {finalize} from 'rxjs';import {PendingRequestsService} from './pending-requests.service';
+export const loadingInterceptor:HttpInterceptorFn=(req,next)=>{const pending=inject(PendingRequestsService);pending.start();return next(req).pipe(finalize(()=>pending.finish()))};
+
+
+===== FILE: src\app\core\pending-requests.service.ts =====
+import {Injectable,computed,signal} from '@angular/core';@Injectable({providedIn:'root'})export class PendingRequestsService{private count=signal(0);active=computed(()=>this.count()>0);start(){this.count.update(x=>x+1)}finish(){this.count.update(x=>Math.max(0,x-1))}}
+
+
+===== FILE: src\app\core\token-storage.service.ts =====
+import {Injectable} from '@angular/core';import {JwtPayload} from '../models/api.models';
+@Injectable({providedIn:'root'}) export class TokenStorageService{
+ private readonly key='smartrecruit.access_token'; get token(){return sessionStorage.getItem(this.key)}
+ set(token:string){sessionStorage.setItem(this.key,token)} clear(){sessionStorage.removeItem(this.key)}
+ payload():JwtPayload|null{try{const t=this.token;if(!t)return null;let part=t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');part+= '='.repeat((4-part.length%4)%4);return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(part),c=>c.charCodeAt(0))))}catch{return null}}
+ get expired(){const e=this.payload()?.exp;return !e||Date.now()>=e*1000} get roles(){return this.payload()?.roles??[]}
+}
+
+
+===== FILE: src\app\layout\shell.component.ts =====
+import {CommonModule} from '@angular/common';import {Component,OnInit} from '@angular/core';import {Router,RouterLink,RouterLinkActive,RouterOutlet} from '@angular/router';import {AuthService} from '../core/auth.service';
+@Component({selector:'sr-shell',standalone:true,imports:[CommonModule,RouterOutlet,RouterLink,RouterLinkActive],template:`<div class="app"><aside><a class="brand" routerLink="/dashboard"><i>SR</i><span>SmartRecruit<small>Enterprise workspace</small></span></a><nav><a routerLink="/dashboard" routerLinkActive="active">Overview</a><a routerLink="/jobs" routerLinkActive="active">Job opportunities</a><ng-container *ngIf="auth.hasRole('CANDIDATE')"><a routerLink="/cvs" routerLinkActive="active">CV Studio</a><a routerLink="/applications" routerLinkActive="active">My applications</a></ng-container><ng-container *ngIf="auth.hasRole('RECRUITER')"><a routerLink="/recruiter" routerLinkActive="active">Recruiter workspace</a></ng-container><ng-container *ngIf="auth.hasRole('PLATFORM_ADMINISTRATOR')"><a routerLink="/admin" routerLinkActive="active">Administration</a></ng-container><a routerLink="/notifications" routerLinkActive="active">Notifications</a><a routerLink="/profile" routerLinkActive="active">Profile</a></nav><button class="ghost" (click)="logout()">Sign out</button></aside><main><header><b>{{auth.user()?.fullName||'SmartRecruit user'}}</b><span class="pill">{{auth.user()?.role||auth.roles()[0]}}</span></header><section class="content"><router-outlet/></section></main></div>`})export class ShellComponent implements OnInit{constructor(public auth:AuthService,private r:Router){}ngOnInit(){if(!this.auth.user())this.auth.me().subscribe()}logout(){this.auth.logout();void this.r.navigate(['/login'])}}
+
+
+===== FILE: src\app\models\api.models.ts =====
+export type Role='CANDIDATE'|'RECRUITER'|'PLATFORM_ADMINISTRATOR';
+export type UserStatus='ACTIVE'|'PENDING'|'REJECTED'|'INACTIVE';
+export interface RegisterRequest{email:string;password:string;fullName:string;phone?:string;address?:string;city?:string;country?:string}
+export interface TokenResponse{accessToken:string;tokenType:string;expiresIn:number}
+export interface UserView{id:string;email:string;fullName:string;phone?:string;address?:string;city?:string;country?:string;role:Role;status:UserStatus}
+export interface Business{id:string;name:string;description?:string;address?:string;status:'ACTIVE'|'INACTIVE';createdAt?:string;updatedAt?:string}
+export interface BusinessRequest{name:string;description?:string;address?:string}
+export interface Job{id:string;businessId:string;createdByUserId:string;title:string;description:string;location:string;contractType:string;status:'DRAFT'|'PUBLISHED'|'CLOSED'|'DELETED';createdAt:string;updatedAt:string}
+export interface JobRequest{businessId:string;title:string;description:string;location:string;contractType:string;status:string}
+export interface Application{id:string;jobId:string;candidateId:string;candidateCvId:string;status:'PENDING'|'HIRED'|'REJECTED'|'UNAVAILABLE';createdAt:string;updatedAt:string}
+export interface CandidateCv{id:string;candidateId:string;originalFilename:string;objectKey:string;contentType:string;sizeBytes:number;createdAt:string;deletedAt?:string}
+export interface Notification{id:string;recipientUserId:string;type:string;title:string;content:string;readAt?:string;createdAt:string;deletedAt?:string}
+export interface Page<T>{content:T[];number:number;size:number;totalElements:number;totalPages:number;first:boolean;last:boolean}
+export interface JwtPayload{sub?:string;user_id?:string;roles?:Role[];exp?:number;iss?:string}
+
+
+===== FILE: src\app\pages\admin\admin.component.ts =====
+import {CommonModule} from '@angular/common';import {Component,OnInit} from '@angular/core';import {FormBuilder,FormsModule,ReactiveFormsModule,Validators} from '@angular/forms';import {Business,UserStatus,UserView} from '../../models/api.models';import {IdentityApiService} from '../../services/identity-api.service';import {RecruitmentApiService} from '../../services/recruitment-api.service';
+@Component({standalone:true,imports:[CommonModule,FormsModule,ReactiveFormsModule],template:`<span class="eyebrow">PLATFORM ADMINISTRATION</span><h1>Users, recruiter approvals and businesses</h1><div class="tabs"><button (click)="tab='users'">Users</button><button (click)="tab='recruiters'">Pending recruiters</button><button (click)="tab='businesses'">Businesses</button></div><section *ngIf="tab==='users'" class="table-wrap"><table><thead><tr><th>User</th><th>Role</th><th>Status</th><th>Change status</th></tr></thead><tbody><tr *ngFor="let u of users"><td><b>{{u.fullName}}</b><small>{{u.email}}</small></td><td>{{u.role}}</td><td><span class="pill">{{u.status}}</span></td><td><select [ngModel]="u.status" (ngModelChange)="setStatus(u,$event)"><option>ACTIVE</option><option>PENDING</option><option>REJECTED</option><option>INACTIVE</option></select></td></tr></tbody></table></section><section *ngIf="tab==='recruiters'" class="cards"><article *ngFor="let u of pending"><span class="pill">PENDING</span><h3>{{u.fullName}}</h3><p>{{u.email}}</p><div class="actions"><button class="primary" (click)="approve(u)">Approve</button><button class="danger" (click)="reject(u)">Reject</button></div></article><div class="empty" *ngIf="!pending.length">No recruiters awaiting approval.</div></section><section *ngIf="tab==='businesses'" class="split"><form class="panel" [formGroup]="form" (ngSubmit)="createBusiness()"><h2>Create business</h2><label>Name<input formControlName="name"></label><label>Description<textarea formControlName="description"></textarea></label><label>Address<input formControlName="address"></label><button class="primary">Create business</button></form><div class="cards"><article *ngFor="let b of businesses"><span class="pill">{{b.status}}</span><h3>{{b.name}}</h3><p>{{b.description}}</p><p>{{b.address}}</p><button class="danger" (click)="removeBusiness(b)">Delete</button></article></div></section><div class="toast" *ngIf="message">{{message}}</div>`})export class AdminComponent implements OnInit{tab='users';users:UserView[]=[];businesses:Business[]=[];message='';form=this.fb.nonNullable.group({name:['',Validators.required],description:[''],address:['']});get pending(){return this.users.filter(x=>x.role==='RECRUITER'&&x.status==='PENDING')}constructor(private fb:FormBuilder,private identity:IdentityApiService,private recruitment:RecruitmentApiService){}ngOnInit(){this.load()}load(){this.identity.users().subscribe(x=>this.users=x);this.recruitment.businesses().subscribe(x=>this.businesses=x)}setStatus(u:UserView,s:UserStatus){this.identity.status(u.id,s).subscribe(x=>{Object.assign(u,x);this.message='User status updated.'})}approve(u:UserView){this.identity.approve(u.id).subscribe(x=>{Object.assign(u,x);this.message='Recruiter approved.'})}reject(u:UserView){const reason=prompt('Rejection reason (required)');if(reason)this.identity.reject(u.id,reason).subscribe(x=>{Object.assign(u,x);this.message='Recruiter rejected.'})}createBusiness(){this.recruitment.createBusiness(this.form.getRawValue()).subscribe(()=>{this.message='Business created.';this.form.reset();this.load()})}removeBusiness(b:Business){if(confirm(`Delete ${b.name}?`))this.recruitment.deleteBusiness(b.id).subscribe(()=>{this.message='Business deleted.';this.load()})}}
+
+
+===== FILE: src\app\pages\applications\applications.component.ts =====
+import {CommonModule} from '@angular/common';import {Component,OnInit} from '@angular/core';import {Application} from '../../models/api.models';import {RecruitmentApiService} from '../../services/recruitment-api.service';@Component({standalone:true,imports:[CommonModule],template:`<span class="eyebrow">APPLICATIONS</span><h1>Application timeline</h1><div class="state" *ngIf="loading">Loading applications…</div><div class="empty" *ngIf="!loading&&!items.length">No applications yet.</div><div class="timeline"><article *ngFor="let a of items"><i></i><div><span class="pill">{{a.status}}</span><h3>Application {{a.id|slice:0:8}}</h3><p>Job: {{a.jobId}}</p><small>{{a.createdAt|date:'medium'}}</small></div></article></div>`})export class ApplicationsComponent implements OnInit{items:Application[]=[];loading=true;constructor(private api:RecruitmentApiService){}ngOnInit(){this.api.candidateApplications().subscribe({next:x=>{this.items=x;this.loading=false},error:()=>this.loading=false})}}
+
+
+===== FILE: src\app\pages\auth\auth.component.ts =====
+import { CommonModule } from '@angular/common';
+import { Component } from '@angular/core';
+import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { AuthService } from '../../core/auth.service';
+
+@Component({
+  standalone: true,
+  imports: [CommonModule, ReactiveFormsModule, RouterLink],
+  template: `
+    <main class="auth">
+      <section class="auth-card">
+        <a class="brand" routerLink="/jobs"><i>SR</i> SmartRecruit</a>
+        <h1>
+          {{
+            mode === 'login'
+              ? 'Welcome back'
+              : mode === 'candidate'
+                ? 'Create candidate account'
+                : 'Create recruiter account'
+          }}
+        </h1>
+        <p class="muted">Secure access to the recruitment workspace.</p>
+        <form [formGroup]="form" (ngSubmit)="submit()">
+          <label *ngIf="mode !== 'login'">Full name<input formControlName="fullName"></label>
+          <label>Email<input type="email" formControlName="email"></label>
+          <label>Password<input type="password" formControlName="password"><small *ngIf="mode !== 'login'">At least 12 characters</small></label>
+          <ng-container *ngIf="mode !== 'login'">
+            <label>Phone<input formControlName="phone"></label>
+            <div class="grid2">
+              <label>City<input formControlName="city"></label>
+              <label>Country<input formControlName="country"></label>
+            </div>
+            <label>Address<input formControlName="address"></label>
+          </ng-container>
+          <label *ngIf="mode === 'recruiter'">Employment proof<input type="file" accept=".pdf,.png,.jpg,.jpeg" (change)="pick($event)"><small>Required by the recruiter registration API.</small></label>
+          <div class="error" *ngIf="error">{{ error }}</div>
+          <button class="primary wide" [disabled]="form.invalid || busy">{{ busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account' }}</button>
+        </form>
+        <div class="auth-links">
+          <button (click)="setMode('login')">Sign in</button>
+          <button (click)="setMode('candidate')">Candidate signup</button>
+          <button (click)="setMode('recruiter')">Recruiter signup</button>
+        </div>
+      </section>
+    </main>
+  `
+})
+export class AuthComponent {
+  mode: 'login' | 'candidate' | 'recruiter' = 'login';
+  busy = false;
+  error = '';
+  file?: File;
+  form = this.fb.nonNullable.group({
+    fullName: [''],
+    email: ['', [Validators.required, Validators.email]],
+    password: ['', [Validators.required]],
+    phone: [''],
+    address: [''],
+    city: [''],
+    country: ['']
+  });
+
+  constructor(
+    private fb: FormBuilder,
+    private auth: AuthService,
+    private r: Router,
+    private route: ActivatedRoute
+  ) {}
+
+  setMode(m: any) {
+    this.mode = m;
+    this.error = '';
+    const p = this.form.controls.password;
+    m === 'login' ? p.setValidators([Validators.required]) : p.setValidators([Validators.required, Validators.minLength(12)]);
+    p.updateValueAndValidity();
+  }
+
+  pick(e: Event) {
+    this.file = (e.target as HTMLInputElement).files?.[0];
+  }
+
+  submit() {
+    if (this.form.invalid) return;
+    this.busy = true;
+    this.error = '';
+    const v = this.form.getRawValue();
+
+    if (this.mode === 'login') {
+      this.auth.login(v.email, v.password).subscribe({
+        next: () => {
+          this.busy = false;
+          void this.r.navigateByUrl(this.route.snapshot.queryParamMap.get('returnUrl') || '/dashboard');
+        },
+        error: (e: any) => {
+          this.busy = false;
+          this.error = e.error?.detail || e.error?.message || 'Request failed. Verify the fields and service availability.';
+        }
+      });
+    } else if (this.mode === 'candidate') {
+      this.auth.registerCandidate(v).subscribe({
+        next: () => {
+          this.busy = false;
+          this.mode = 'login';
+          this.form.reset();
+          this.error = 'Account created. Sign in to continue.';
+        },
+        error: (e: any) => {
+          this.busy = false;
+          this.error = e.error?.detail || e.error?.message || 'Request failed. Verify the fields and service availability.';
+        }
+      });
+    } else if (this.mode === 'recruiter') {
+      if (!this.file) {
+        this.busy = false;
+        this.error = 'Choose an employment proof file.';
+        return;
+      }
+      this.auth.registerRecruiter(v, this.file).subscribe({
+        next: () => {
+          this.busy = false;
+          this.mode = 'login';
+          this.form.reset();
+          this.error = 'Account created. Sign in to continue.';
+        },
+        error: (e: any) => {
+          this.busy = false;
+          this.error = e.error?.detail || e.error?.message || 'Request failed. Verify the fields and service availability.';
+        }
+      });
+    }
+  }
+}
+
+
+===== FILE: src\app\pages\cvs\cvs.component.ts =====
+import {CommonModule} from '@angular/common';import {Component,OnInit} from '@angular/core';import {CandidateCv} from '../../models/api.models';import {CvApiService} from '../../services/cv-api.service';@Component({standalone:true,imports:[CommonModule],template:`<div class="page-head"><div><span class="eyebrow">CV STUDIO</span><h1>Your CV documents</h1></div><label class="upload">Upload CV<input type="file" accept=".pdf,.doc,.docx" (change)="upload($event)"></label></div><div class="state" *ngIf="loading">Loading CVs…</div><div class="empty" *ngIf="!loading&&!cvs.length">No CV uploaded yet.</div><div class="cards"><article *ngFor="let cv of cvs"><h3>{{cv.originalFilename}}</h3><p>{{cv.contentType}} · {{cv.sizeBytes/1024 | number:'1.0-0'}} KB</p><small>Uploaded {{cv.createdAt|date:'medium'}}</small><button class="danger" (click)="remove(cv)">Delete</button></article></div><div class="toast" *ngIf="message">{{message}}</div>`})export class CvsComponent implements OnInit{cvs:CandidateCv[]=[];loading=true;message='';constructor(private api:CvApiService){}ngOnInit(){this.load()}load(){this.api.list().subscribe({next:x=>{this.cvs=x;this.loading=false},error:()=>this.loading=false})}upload(e:Event){const f=(e.target as HTMLInputElement).files?.[0];if(f)this.api.upload(f).subscribe({next:()=>{this.message='CV uploaded.';this.load()},error:x=>this.message=x.error?.message||'Upload failed.'})}remove(cv:CandidateCv){if(confirm(`Delete ${cv.originalFilename}?`))this.api.delete(cv.id).subscribe(()=>{this.message='CV deleted.';this.load()})}}
+
+
+===== FILE: src\app\pages\dashboard\dashboard.component.ts =====
+import {CommonModule} from '@angular/common';import {Component} from '@angular/core';import {RouterLink} from '@angular/router';import {AuthService} from '../../core/auth.service';@Component({standalone:true,imports:[CommonModule,RouterLink],template:`<span class="eyebrow">COMMAND CENTER</span><h1>Welcome, {{auth.user()?.fullName}}</h1><p class="muted">Your role is {{auth.user()?.role}} and account status is {{auth.user()?.status}}.</p><div class="kpis"><article><b>Jobs</b><span>Explore published opportunities</span><a routerLink="/jobs">View jobs →</a></article><article><b>Profile</b><span>Keep contact data current</span><a routerLink="/profile">Edit profile →</a></article><article><b>Notifications</b><span>Review account activity</span><a routerLink="/notifications">Open inbox →</a></article></div>`})export class DashboardComponent{constructor(public auth:AuthService){}}
+
+
+===== FILE: src\app\pages\jobs\jobs.component.ts =====
+import {CommonModule} from '@angular/common';import {Component,OnInit} from '@angular/core';import {FormsModule} from '@angular/forms';import {RouterLink} from '@angular/router';import {AuthService} from '../../core/auth.service';import {CandidateCv,Job} from '../../models/api.models';import {CvApiService} from '../../services/cv-api.service';import {RecruitmentApiService} from '../../services/recruitment-api.service';
+@Component({standalone:true,imports:[CommonModule,FormsModule,RouterLink],template:`<header class="public-header"><a class="brand" routerLink="/jobs"><i>SR</i>SmartRecruit</a><nav><a routerLink="/login" *ngIf="!auth.authenticated()">Sign in</a><a routerLink="/dashboard" *ngIf="auth.authenticated()">Workspace</a></nav></header><main class="public-content"><div class="page-head"><div><span class="eyebrow">OPPORTUNITIES</span><h1>Find your next role</h1></div><div class="search"><input [(ngModel)]="q" placeholder="Title, skill or company"><button class="primary" (click)="load()">Search</button></div></div><div class="state" *ngIf="loading">Loading jobs…</div><div class="empty" *ngIf="!loading&&!jobs.length">No published jobs match your search.</div><div class="jobs"><article *ngFor="let j of jobs"><div><span class="pill">{{j.contractType}}</span><h2>{{j.title}}</h2><p class="muted">{{j.location}}</p><p>{{j.description}}</p><small>Status: {{j.status}}</small></div><div class="actions" *ngIf="auth.hasRole('CANDIDATE')"><select [(ngModel)]="selectedCv[j.id]"><option value="">Select CV</option><option *ngFor="let cv of cvs" [value]="cv.id">{{cv.originalFilename}}</option></select><button class="primary" (click)="apply(j)">Apply</button></div></article></div><div class="toast" *ngIf="message">{{message}}</div></main>`})export class JobsComponent implements OnInit{q='';jobs:Job[]=[];cvs:CandidateCv[]=[];selectedCv:Record<string,string>={};loading=true;message='';constructor(private api:RecruitmentApiService,private cv:CvApiService,public auth:AuthService){}ngOnInit(){this.load();if(this.auth.hasRole('CANDIDATE'))this.cv.list().subscribe(x=>this.cvs=x)}load(){this.loading=true;this.api.jobs(this.q).subscribe({next:x=>{this.jobs=x.content;this.loading=false},error:()=>this.loading=false})}apply(j:Job){const id=this.selectedCv[j.id];if(!id){this.message='Select a CV before applying.';return}this.api.apply(j.id,id).subscribe({next:()=>this.message='Application submitted successfully.',error:e=>this.message=e.error?.message||'Application could not be submitted.'})}}
+
+
+===== FILE: src\app\pages\notifications\notifications.component.ts =====
+import {CommonModule} from '@angular/common';import {Component,OnInit} from '@angular/core';import {Notification} from '../../models/api.models';import {NotificationApiService} from '../../services/notification-api.service';@Component({standalone:true,imports:[CommonModule],template:`<span class="eyebrow">INBOX</span><h1>Notifications</h1><div class="state" *ngIf="loading">Loading notifications…</div><div class="empty" *ngIf="!loading&&!items.length">Your inbox is empty.</div><div class="notifications"><article *ngFor="let n of items" [class.unread]="!n.readAt"><div><span class="pill">{{n.type}}</span><h3>{{n.title}}</h3><p>{{n.content}}</p><small>{{n.createdAt|date:'medium'}}</small></div><div class="actions"><button *ngIf="!n.readAt" (click)="read(n)">Mark read</button><button *ngIf="n.readAt" (click)="unread(n)">Mark unread</button><button class="danger" (click)="remove(n)">Delete</button></div></article></div>`})export class NotificationsComponent implements OnInit{items:Notification[]=[];loading=true;constructor(private api:NotificationApiService){}ngOnInit(){this.load()}load(){this.api.list().subscribe({next:x=>{this.items=x.content;this.loading=false},error:()=>this.loading=false})}read(n:Notification){this.api.read(n.id).subscribe(x=>Object.assign(n,x))}unread(n:Notification){this.api.unread(n.id).subscribe(x=>Object.assign(n,x))}remove(n:Notification){if(confirm('Delete notification?'))this.api.delete(n.id).subscribe(()=>this.load())}}
+
+
+===== FILE: src\app\pages\profile\profile.component.ts =====
+import {CommonModule} from '@angular/common';import {Component,OnInit} from '@angular/core';import {FormBuilder,ReactiveFormsModule} from '@angular/forms';import {AuthService} from '../../core/auth.service';@Component({standalone:true,imports:[CommonModule,ReactiveFormsModule],template:`<span class="eyebrow">PROFILE</span><h1>Personal information</h1><form class="panel form-grid" [formGroup]="form" (ngSubmit)="save()"><label>Full name<input formControlName="fullName"></label><label>Phone<input formControlName="phone"></label><label>City<input formControlName="city"></label><label>Country<input formControlName="country"></label><label class="full">Address<input formControlName="address"></label><button class="primary">Save profile</button><span class="success">{{message}}</span></form>`})export class ProfileComponent implements OnInit{message='';form=this.fb.nonNullable.group({fullName:[''],phone:[''],address:[''],city:[''],country:['']});constructor(private fb:FormBuilder,private auth:AuthService){}ngOnInit(){this.auth.me().subscribe(x=>this.form.patchValue(x as any))}save(){this.auth.update(this.form.getRawValue()).subscribe(()=>this.message='Profile updated successfully.')}}
+
+
+===== FILE: src\app\pages\recruiter\recruiter.component.ts =====
+import {CommonModule} from '@angular/common';import {Component,OnInit} from '@angular/core';import {FormBuilder,ReactiveFormsModule,Validators} from '@angular/forms';import {FormsModule} from '@angular/forms';import {Application,Business,JobRequest} from '../../models/api.models';import {RecruitmentApiService} from '../../services/recruitment-api.service';
+@Component({standalone:true,imports:[CommonModule,ReactiveFormsModule,FormsModule],template:`<span class="eyebrow">RECRUITER WORKSPACE</span><h1>Businesses, offers and applications</h1><div class="tabs"><button (click)="tab='jobs'">Job offers</button><button (click)="tab='applications'">Applications</button><button (click)="tab='businesses'">Businesses</button></div><section *ngIf="tab==='jobs'" class="split"><form class="panel" [formGroup]="jobForm" (ngSubmit)="saveJob()"><h2>Create job offer</h2><label>Business<select formControlName="businessId"><option *ngFor="let b of businesses" [value]="b.id">{{b.name}}</option></select></label><label>Title<input formControlName="title"></label><label>Description<textarea formControlName="description"></textarea></label><label>Location<input formControlName="location"></label><label>Contract type<input formControlName="contractType"></label><label>Status<select formControlName="status"><option>DRAFT</option><option>PUBLISHED</option></select></label><button class="primary">Publish offer</button></form><div class="panel"><h2>Public offer management</h2><p class="muted">The backend exposes create, update, close, reopen and delete operations. Created offers immediately appear in public search when published.</p><a class="button" href="/jobs">Open job timeline</a></div></section><section *ngIf="tab==='applications'"><div class="table-wrap"><table><thead><tr><th>Application</th><th>Job</th><th>Candidate</th><th>Status</th><th>Actions</th></tr></thead><tbody><tr *ngFor="let a of applications"><td>{{a.id|slice:0:8}}</td><td>{{a.jobId|slice:0:8}}</td><td>{{a.candidateId|slice:0:8}}</td><td><select [(ngModel)]="a.status" (change)="status(a)"><option>PENDING</option><option>HIRED</option><option>REJECTED</option><option>UNAVAILABLE</option></select></td><td><button class="danger" (click)="deleteApplication(a)">Delete</button></td></tr></tbody></table></div></section><section *ngIf="tab==='businesses'" class="split"><form class="panel" [formGroup]="businessForm" (ngSubmit)="createBusiness()"><h2>Create business</h2><label>Name<input formControlName="name"></label><label>Description<textarea formControlName="description"></textarea></label><label>Address<input formControlName="address"></label><button class="primary">Create</button></form><div class="cards"><article *ngFor="let b of businesses"><h3>{{b.name}}</h3><p>{{b.description}}</p><span class="pill">{{b.status}}</span></article></div></section><div class="toast" *ngIf="message">{{message}}</div>`})export class RecruiterComponent implements OnInit{tab='jobs';businesses:Business[]=[];applications:Application[]=[];message='';businessForm=this.fb.nonNullable.group({name:['',Validators.required],description:[''],address:['']});jobForm=this.fb.nonNullable.group({businessId:['',Validators.required],title:['',Validators.required],description:['',Validators.required],location:['',Validators.required],contractType:['',Validators.required],status:['PUBLISHED']});constructor(private fb:FormBuilder,private api:RecruitmentApiService){}ngOnInit(){this.load()}load(){this.api.recruiterBusinesses().subscribe(x=>{this.businesses=x;if(x[0]&&!this.jobForm.value.businessId)this.jobForm.patchValue({businessId:x[0].id})});this.api.recruiterApplications().subscribe(x=>this.applications=x)}createBusiness(){this.api.createRecruiterBusiness(this.businessForm.getRawValue()).subscribe(x=>{this.message='Business created.';this.businessForm.reset();this.load()})}saveJob(){if(this.jobForm.invalid)return;this.api.createJob(this.jobForm.getRawValue() as JobRequest).subscribe(()=>{this.message='Job offer created.';this.jobForm.reset({status:'PUBLISHED'} as any)})}status(a:Application){this.api.updateApplication(a.id,a.status).subscribe(()=>this.message='Application status updated.')}deleteApplication(a:Application){if(confirm('Delete this application?'))this.api.deleteApplication(a.id).subscribe(()=>{this.message='Application deleted.';this.load()})}}
+
+
+===== FILE: src\app\services\cv-api.service.ts =====
+import {Injectable} from '@angular/core';import {HttpClient} from '@angular/common/http';import {environment} from '../../environments/environment';import {CandidateCv} from '../models/api.models';
+@Injectable({providedIn:'root'})export class CvApiService{private a=environment.apiBaseUrl;constructor(private h:HttpClient){}list(){return this.h.get<CandidateCv[]>(`${this.a}/candidate/cvs`)}one(id:string){return this.h.get<CandidateCv>(`${this.a}/candidate/cvs/${id}`)}upload(file:File){const f=new FormData();f.append('file',file,file.name);return this.h.post<CandidateCv>(`${this.a}/candidate/cvs`,f)}delete(id:string){return this.h.delete<void>(`${this.a}/candidate/cvs/${id}`)}}
+
+
+===== FILE: src\app\services\identity-api.service.ts =====
+import {Injectable} from '@angular/core';import {HttpClient,HttpParams} from '@angular/common/http';import {environment} from '../../environments/environment';import {UserStatus,UserView} from '../models/api.models';
+@Injectable({providedIn:'root'})export class IdentityApiService{private a=environment.apiBaseUrl;constructor(private h:HttpClient){} users(){return this.h.get<UserView[]>(`${this.a}/admin/users`)} status(id:string,value:UserStatus){return this.h.patch<UserView>(`${this.a}/admin/users/${id}/status`,null,{params:{value}})} approve(id:string){return this.h.post<UserView>(`${this.a}/admin/recruiters/${id}/approve`,{})} reject(id:string,reason:string){return this.h.post<UserView>(`${this.a}/admin/recruiters/${id}/reject`,{reason})}}
+
+
+===== FILE: src\app\services\notification-api.service.ts =====
+import {Injectable} from '@angular/core';import {HttpClient} from '@angular/common/http';import {environment} from '../../environments/environment';import {Notification,Page} from '../models/api.models';
+@Injectable({providedIn:'root'})export class NotificationApiService{private a=environment.apiBaseUrl;constructor(private h:HttpClient){}list(page=0,size=20){return this.h.get<Page<Notification>>(`${this.a}/notifications`,{params:{page,size}})}read(id:string){return this.h.patch<Notification>(`${this.a}/notifications/${id}/read`,{})}unread(id:string){return this.h.patch<Notification>(`${this.a}/notifications/${id}/unread`,{})}delete(id:string){return this.h.delete<void>(`${this.a}/notifications/${id}`)}}
+
+
+===== FILE: src\app\services\recruitment-api.service.ts =====
+import {Injectable} from '@angular/core';import {HttpClient,HttpParams} from '@angular/common/http';import {environment} from '../../environments/environment';import {Application,Business,BusinessRequest,Job,JobRequest,Page} from '../models/api.models';
+@Injectable({providedIn:'root'})export class RecruitmentApiService{private a=environment.apiBaseUrl;constructor(private h:HttpClient){}
+ jobs(q='',page=0,size=20){return this.h.get<Page<Job>>(`${this.a}/jobs`,{params:{q,page,size}})} job(id:string){return this.h.get<Job>(`${this.a}/jobs/${id}`)}
+ recruiterBusinesses(){return this.h.get<Business[]>(`${this.a}/recruiter/businesses`)} createRecruiterBusiness(v:BusinessRequest){return this.h.post<Business>(`${this.a}/recruiter/businesses`,v)}
+ createJob(v:JobRequest){return this.h.post<Job>(`${this.a}/recruiter/jobs`,v)} updateJob(id:string,v:JobRequest){return this.h.patch<Job>(`${this.a}/recruiter/jobs/${id}`,v)} closeJob(id:string){return this.h.post<Job>(`${this.a}/recruiter/jobs/${id}/close`,{})} reopenJob(id:string){return this.h.post<Job>(`${this.a}/recruiter/jobs/${id}/reopen`,{})} deleteJob(id:string){return this.h.delete<void>(`${this.a}/recruiter/jobs/${id}`)}
+ recruiterApplications(){return this.h.get<Application[]>(`${this.a}/recruiter/applications`)} recruiterApplication(id:string){return this.h.get<Application>(`${this.a}/recruiter/applications/${id}`)} updateApplication(id:string,status:string){return this.h.patch<Application>(`${this.a}/recruiter/applications/${id}/status`,{status})} deleteApplication(id:string){return this.h.delete<void>(`${this.a}/recruiter/applications/${id}`)}
+ apply(jobId:string,candidateCvId:string){return this.h.post<Application>(`${this.a}/applications`,{jobId,candidateCvId})} candidateApplications(){return this.h.get<Application[]>(`${this.a}/candidate/applications`)} candidateApplication(id:string){return this.h.get<Application>(`${this.a}/candidate/applications/${id}`)}
+ businesses(){return this.h.get<Business[]>(`${this.a}/businesses`)} business(id:string){return this.h.get<Business>(`${this.a}/businesses/${id}`)} createBusiness(v:BusinessRequest){return this.h.post<Business>(`${this.a}/businesses`,v)} updateBusiness(id:string,v:BusinessRequest){return this.h.patch<Business>(`${this.a}/businesses/${id}`,v)} deleteBusiness(id:string){return this.h.delete<void>(`${this.a}/businesses/${id}`)} }
+
+
+===== FILE: src\environments\environment.prod.ts =====
+export const environment={production:true,apiBaseUrl:'/api/v1'};
+
+
+===== FILE: src\environments\environment.ts =====
+export const environment={production:false,apiBaseUrl:'http://localhost:8080/api/v1'};
+
+
+===== FILE: src\index.html =====
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>SmartRecruit Enterprise</title><base href="/"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"></head><body><app-root></app-root></body></html>
+
+
+===== FILE: src\main.ts =====
+import {bootstrapApplication} from '@angular/platform-browser';import {AppComponent} from './app/app.component';import {appConfig} from './app/app.config';bootstrapApplication(AppComponent,appConfig).catch(console.error);
+
+
+===== FILE: src\proxy.conf.json =====
+{"/api":{"target":"http://localhost:8080","secure":false,"changeOrigin":true,"logLevel":"debug"}}
+
+
+===== FILE: src\README.md =====
+# SmartRecruit Angular src connected to Spring Boot microservices
+
+The application uses only the API Gateway at `http://localhost:8080/api/v1` in development. Production uses relative `/api/v1`.
+
+Implemented contracts from the supplied backend source:
+- Identity: candidate/recruiter registration, login, profile, admin users/status, recruiter approval/rejection.
+- Recruitment: public jobs, recruiter businesses/jobs/applications, candidate applications, administrator business CRUD.
+- Candidate AI: CV list/details/upload/delete.
+- Notifications: paged list, read, unread and soft-delete.
+
+JWT is stored in `sessionStorage` and sent as `Authorization: Bearer <token>`. HTTP 401 clears the session and redirects to login. Role guards protect candidate, recruiter and platform-administrator pages.
+
+Services that expose no controller in the supplied backend source (analytics, interview and subscription) are intentionally not called. Their gateway routes alone are not an executable API contract.
+
+Copy this folder over the Angular project's `src`, start the complete microservice stack and API Gateway, then run `ng serve`. If Angular runs on port 4200, the gateway must allow CORS from `http://localhost:4200`, or use an Angular dev proxy.
+
+
+===== FILE: src\styles.scss =====
+:root{--primary:#2563eb;--navy:#172b4d;--bg:#f7f9fc;--text:#0f172a;--muted:#64748b;--border:#e2e8f0;--danger:#b91c1c}*{box-sizing:border-box}html,body{margin:0;min-height:100%;font-family:Inter,Arial,sans-serif;color:var(--text);background:var(--bg)}button,input,select,textarea{font:inherit}button,.button{border:0;border-radius:8px;padding:10px 14px;cursor:pointer;background:#e8efff;color:#1e40af;text-decoration:none}.primary{background:var(--primary);color:#fff}.danger{background:#fee2e2;color:var(--danger)}.ghost{background:#ffffff18;color:#fff}.wide{width:100%}.app{min-height:100vh}.app>aside{position:fixed;inset:0 auto 0 0;width:250px;background:var(--navy);color:#fff;padding:20px;display:flex;flex-direction:column}.brand{display:flex;align-items:center;gap:10px;color:inherit;text-decoration:none;font-weight:800}.brand i{font-style:normal;background:var(--primary);color:#fff;padding:9px;border-radius:10px}.brand span{display:grid}.brand small{font-weight:400;color:#aab7cc}.app nav{display:grid;gap:6px;margin:35px 0 auto}.app nav a{color:#cbd5e1;text-decoration:none;padding:11px;border-radius:8px}.app nav a.active,.app nav a:hover{background:#ffffff18;color:#fff}.app>main{margin-left:250px}.app>main>header{height:68px;background:#fff;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:0 4%}.content{padding:36px 4%;max-width:1440px;margin:auto}.eyebrow{font-size:11px;letter-spacing:.12em;font-weight:800;color:var(--primary)}h1{font-size:32px;margin:8px 0 24px}h2,h3{margin:8px 0}.muted,small{color:var(--muted)}.pill{display:inline-block;padding:5px 9px;border-radius:99px;background:#dbeafe;color:#1e40af;font-size:11px;font-weight:700}.page-head,.actions{display:flex;align-items:center;justify-content:space-between;gap:12px}.search{display:flex;gap:8px}.search input{min-width:300px}.panel,article{background:#fff;border:1px solid var(--border);border-radius:12px;padding:22px}.cards,.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.kpis article{display:grid;gap:12px}.kpis b{font-size:24px}.jobs{display:grid;gap:16px}.jobs article{display:flex;justify-content:space-between;gap:20px}.jobs article>div:first-child{max-width:760px}.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;max-width:900px}.form-grid .full{grid-column:1/-1}form label{display:grid;gap:7px;margin-bottom:14px;font-weight:600}input,select,textarea{border:1px solid #cbd5e1;border-radius:8px;padding:11px;background:#fff}textarea{min-height:100px}.split{display:grid;grid-template-columns:1fr 1.5fr;gap:18px}.tabs{display:flex;gap:8px;margin-bottom:20px}.table-wrap{overflow:auto;background:#fff;border:1px solid var(--border);border-radius:12px}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:13px;border-bottom:1px solid var(--border)}td small{display:block}.timeline{display:grid;gap:14px}.timeline article{display:flex;gap:15px}.timeline i{width:12px;height:12px;border-radius:50%;background:var(--primary);margin-top:7px}.notifications{display:grid;gap:10px}.notifications article{display:flex;justify-content:space-between;gap:20px}.notifications article.unread{border-left:4px solid var(--primary)}.auth{min-height:100vh;display:grid;place-items:center;padding:30px;background:linear-gradient(135deg,#eff6ff,#f8fafc)}.auth-card{width:min(480px,100%);background:#fff;padding:35px;border-radius:16px;box-shadow:0 20px 60px #0f172a18}.auth-card form{margin-top:22px}.auth-links{display:flex;justify-content:center;flex-wrap:wrap;margin-top:12px}.auth-links button{background:transparent;padding:8px}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}.error{color:var(--danger);background:#fee2e2;padding:10px;border-radius:8px;margin:10px 0}.success{color:#15803d}.state,.empty{text-align:center;padding:45px;color:var(--muted)}.toast{position:fixed;right:20px;bottom:20px;background:var(--navy);color:#fff;padding:14px 18px;border-radius:10px;box-shadow:0 10px 30px #0f172a44}.upload{background:var(--primary);color:#fff;padding:10px 14px;border-radius:8px;cursor:pointer}.upload input{display:none}@media(max-width:850px){.app>aside{position:static;width:auto;min-height:auto}.app nav{display:flex;overflow:auto;margin:20px 0}.app>main{margin:0}.cards,.kpis,.split,.form-grid{grid-template-columns:1fr}.jobs article,.notifications article,.page-head{align-items:flex-start;flex-direction:column}.search,.search input{width:100%;min-width:0}}
+.global-progress{position:fixed;z-index:9999;left:0;right:0;top:0;height:3px;overflow:hidden;background:#dbeafe}.global-progress i{display:block;width:35%;height:100%;background:var(--primary);animation:progress 1s infinite ease-in-out}.toast-error{background:#991b1b!important}@keyframes progress{from{transform:translateX(-100%)}to{transform:translateX(380%)}}button:disabled{opacity:.55;cursor:not-allowed}input:focus,select:focus,textarea:focus,button:focus-visible,a:focus-visible{outline:3px solid #93c5fd;outline-offset:2px}
+.public-header{height:68px;background:#fff;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 max(4%,calc((100% - 1280px)/2))}.public-header nav a{color:var(--primary);font-weight:700;text-decoration:none}.public-content{padding:38px max(4%,calc((100% - 1280px)/2))}
+
+
