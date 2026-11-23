@@ -37,7 +37,7 @@ export interface UserView {
 
 export interface Business {
   id: string;
-  ownerUserId: string;
+  ownerUserId?: string;
   name: string;
   description?: string;
   website?: string;
@@ -51,28 +51,30 @@ export interface Business {
 }
 export type BusinessRequest = Pick<Business, 'name' | 'description' | 'website' | 'industry' | 'address' | 'city' | 'country'>;
 
+export type JobStatus = 'OPEN' | 'CLOSED' | 'DELETED';
 export interface Job {
   id: string;
   businessId: string;
-  createdByUserId: string;
+  createdByUserId?: string;
   title: string;
   description: string;
-  location: string;
-  contractType: string;
-  status: 'DRAFT' | 'PUBLISHED' | 'CLOSED' | 'EXPIRED' | 'DELETED';
+  location?: string;
+  contractType?: string;
+  status: JobStatus;
   createdAt: string;
   updatedAt: string;
-  publishedAt?: string;
-  expiresAt?: string;
   businessName?: string;
   businessIndustry?: string;
   businessCity?: string;
   businessCountry?: string;
   businessWebsite?: string;
   businessDescription?: string;
+  /** Only in recruiter/admin views */
+  applicationCount?: number | null;
 }
-export type JobRequest = Pick<Job, 'businessId' | 'title' | 'description' | 'location' | 'contractType' | 'expiresAt'>;
+export type JobRequest = Pick<Job, 'businessId' | 'title' | 'description' | 'location' | 'contractType'>;
 
+export type ApplicationStatus = 'PENDING' | 'REVIEWING' | 'INTERVIEW' | 'HIRED' | 'REJECTED' | 'UNAVAILABLE';
 export interface Application {
   id: string;
   jobId: string;
@@ -80,9 +82,10 @@ export interface Application {
   candidateCvId: string;
   message?: string;
   jobTitle?: string;
+  businessName?: string;
   candidateName?: string;
   candidateEmail?: string;
-  status: 'PENDING' | 'REVIEWING' | 'INTERVIEW' | 'HIRED' | 'REJECTED' | 'UNAVAILABLE';
+  status: ApplicationStatus;
   createdAt: string;
   updatedAt: string;
 }
@@ -122,14 +125,14 @@ export interface JobRecommendation {
 
 export interface Notification {
   id: string;
-  recipientEmail: string;
+  recipientEmail?: string;
   recipientRole?: string;
   title: string;
   message: string;
-  // Alias kept for older components (same value as `message`).
-  content?: string;
-  type: string;
+  type: 'GENERAL' | 'APPLICATION_UPDATE' | 'INTERVIEW_SCHEDULED' | 'RECRUITMENT_ALERT' | 'SYSTEM_ALERT' | 'SUBSCRIPTION_UPDATE' | string;
   eventType?: string;
+  /** In-app route to open */
+  link?: string;
   read: boolean;
   readAt?: string;
   createdAt: string;
@@ -189,20 +192,30 @@ export interface Invoice {
   issuedAt: string;
 }
 
+export type InterviewStatus = 'SCHEDULED' | 'DONE' | 'CANCELLED';
+export interface DelayRequest {
+  id: string;
+  interviewId: string;
+  requestedByUserId: string;
+  proposedScheduledAt: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  createdAt: string;
+  resolvedAt?: string;
+}
 export interface Interview {
   id: string;
   applicationId: string;
   candidateId: string;
   recruiterId: string;
   jobId?: string;
-  // The backend does not return these yet; UI falls back to defaults.
   jobTitle?: string;
   candidateName?: string;
   scheduledAt: string;
-  durationMinutes?: number;
-  externalMeetingUrl?: string;
+  durationMinutes: number;
+  externalMeetingUrl: string;
   notes?: string;
-  status: 'SCHEDULED' | 'COMPLETED' | 'CANCELLED' | string;
+  status: InterviewStatus;
+  pendingDelayRequest?: DelayRequest | null;
   createdAt?: string;
   updatedAt?: string;
 }

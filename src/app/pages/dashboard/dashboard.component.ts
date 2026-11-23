@@ -1,143 +1,220 @@
-import { CommonModule } from '@angular/common';
-import { Component, OnInit } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
-import { catchError, forkJoin, Observable, of } from 'rxjs';
-import { AuthService } from '../../core/auth.service';
-import { Application, CandidateCv, Interview, Job, JobRecommendation } from '../../models/api.models';
-import { CvApiService } from '../../services/cv-api.service';
-import { InterviewApiService } from '../../services/interview-api.service';
-import { NotificationApiService } from '../../services/notification-api.service';
-import { RecruitmentApiService } from '../../services/recruitment-api.service';
+import {CommonModule} from '@angular/common';
+import {Component, OnInit} from '@angular/core';
+import {Router, RouterLink} from '@angular/router';
+import {catchError, forkJoin, Observable, of} from 'rxjs';
+import {AuthService} from '../../core/auth.service';
+import {Application, CandidateCv, Interview, Job, JobRecommendation} from '../../models/api.models';
+import {CvApiService} from '../../services/cv-api.service';
+import {InterviewApiService} from '../../services/interview-api.service';
+import {RecruitmentApiService} from '../../services/recruitment-api.service';
+import {IconComponent} from '../../shared/icon.component';
+import {ago, dateTime, initials} from '../../shared/labels';
+import {StageTrackComponent} from '../../shared/stage-track.component';
+import {StatusComponent} from '../../shared/status.component';
 
-/** A section that could not be loaded is shown as "unavailable" instead of breaking the whole page. */
-const soft = <T>(source: Observable<T>, fallback: T) => source.pipe(catchError(() => of(fallback)));
+/** A failing service shows an empty section instead of breaking the whole overview. */
+function soft<T>(source: Observable<T>, fallback: T): Observable<T> { return source.pipe(catchError(() => of(fallback))); }
 
 @Component({
   standalone: true,
-  imports: [CommonModule, RouterLink],
+  imports: [CommonModule, RouterLink, IconComponent, StatusComponent, StageTrackComponent],
   template: `
-    <div class="page-intro">
-      <span class="page-kicker">{{isRecruiter ? 'RECRUITER OVERVIEW' : 'YOUR SMARTRECRUIT HOME'}}</span>
-      <h1>{{greeting}}, {{firstName}}.</h1>
-      <p>{{isRecruiter ? 'Here is what needs your attention across your roles today.' : 'Here is where your job search stands today.'}}</p>
+    <div class="page">
+      <div class="page-head">
+        <div>
+          <h1>{{ greeting }}, {{ firstName }}</h1>
+          <p *ngIf="isCandidate">{{ candidateSummary }}</p>
+          <p *ngIf="isRecruiter">{{ recruiterSummary }}</p>
+        </div>
+        <div class="page-actions">
+          <a class="btn btn-primary" *ngIf="isCandidate" routerLink="/jobs"><sr-icon name="search" />Find jobs</a>
+          <a class="btn btn-primary" *ngIf="isRecruiter" routerLink="/recruiter" [queryParams]="{new: 1}"><sr-icon name="plus" />Post a job</a>
+        </div>
+      </div>
+
+      <div class="figures" *ngIf="loading"><div class="figure" *ngFor="let s of [1,2,3,4]"><div class="skeleton line" style="width:40%;height:26px"></div><div class="skeleton line" style="width:70%"></div></div></div>
+
+      <!-- ============================== candidate -->
+      <ng-container *ngIf="!loading && isCandidate">
+        <div class="alert notice" *ngIf="!cvs.length">
+          <p><strong>Upload your CV to start applying.</strong> It also unlocks job matches based on your skills.</p>
+          <a class="btn btn-sm btn-primary" routerLink="/cvs">Upload a CV</a>
+        </div>
+
+        <div class="figures">
+          <a class="figure" routerLink="/applications"><b>{{ active }}</b><span>Applications in progress</span></a>
+          <a class="figure accent" routerLink="/interviews"><b>{{ upcoming.length }}</b><span>Upcoming interviews</span></a>
+          <a class="figure" routerLink="/applications"><b>{{ count('HIRED') }}</b><span>Offers</span></a>
+          <a class="figure" routerLink="/cvs"><b>{{ cvs.length }}</b><span>{{ cvs.length === 1 ? 'CV on file' : 'CVs on file' }}</span></a>
+        </div>
+
+        <div class="grid aside">
+          <section class="sheet" aria-labelledby="recent-title">
+            <div class="sheet-head"><h2 id="recent-title">Your applications</h2><a class="btn btn-quiet btn-sm" routerLink="/applications">See all</a></div>
+            <div class="list" *ngIf="recent.length; else noApps">
+              <a class="item" *ngFor="let app of recent" [routerLink]="['/applications']" [queryParams]="{id: app.id}" style="display:grid;gap:10px">
+                <div class="row between">
+                  <div class="stack tight"><h3>{{ app.jobTitle || 'Role' }}</h3><small>{{ app.businessName }}{{ app.businessName ? ' · ' : '' }}applied {{ ago(app.createdAt) }}</small></div>
+                  <sr-status [value]="app.status" />
+                </div>
+                <sr-stage-track [status]="app.status" />
+              </a>
+            </div>
+            <ng-template #noApps>
+              <div class="empty"><span class="empty-mark"><sr-icon name="inbox" /></span><h3>No applications yet</h3>
+                <p>When you apply, you can follow each step here, from review to interview to offer.</p>
+                <a class="btn btn-primary" routerLink="/jobs">Browse open roles</a></div>
+            </ng-template>
+          </section>
+
+          <div class="stack">
+            <section class="sheet" aria-labelledby="next-title">
+              <div class="sheet-head"><h2 id="next-title">Next interview</h2></div>
+              <div class="sheet-body stack" *ngIf="upcoming[0] as next; else noInterview">
+                <h3>{{ next.jobTitle || 'Interview' }}</h3>
+                <div class="meta" style="display:grid;gap:6px">
+                  <span><sr-icon name="calendar" />{{ dateTime(next.scheduledAt) }}</span>
+                  <span><sr-icon name="clock" />{{ next.durationMinutes }} minutes</span>
+                </div>
+                <a class="btn btn-primary" [href]="next.externalMeetingUrl" target="_blank" rel="noopener"><sr-icon name="video" />Open meeting link</a>
+              </div>
+              <ng-template #noInterview><div class="sheet-body"><p class="muted">No interview scheduled. Recruiters book them from your application.</p></div></ng-template>
+            </section>
+
+            <section class="sheet" aria-labelledby="match-title">
+              <div class="sheet-head"><h2 id="match-title">Matches for your CV</h2></div>
+              <div class="list" *ngIf="recommendations.length; else noMatch">
+                <a class="item" *ngFor="let rec of recommendations.slice(0, 4)" [routerLink]="['/jobs', rec.jobId]">
+                  <div class="item-main"><h3>{{ rec.title }}</h3><small>{{ rec.location || 'Location not set' }}</small>
+                    <div class="fit-bar" style="margin-top:6px"><b [style.width.%]="rec.score"></b></div></div>
+                  <strong style="color:var(--saffron-ink)">{{ rec.score | number:'1.0-0' }}%</strong>
+                </a>
+              </div>
+              <ng-template #noMatch><div class="sheet-body"><p class="muted">{{ cvs.length ? 'Run a CV check to get matches based on your skills.' : 'Matches appear once you upload a CV and run a CV check.' }}</p>
+                <a class="btn btn-sm" style="margin-top:10px" routerLink="/cvs">{{ cvs.length ? 'Check my CV' : 'Upload a CV' }}</a></div></ng-template>
+            </section>
+          </div>
+        </div>
+      </ng-container>
+
+      <!-- ============================== recruiter -->
+      <ng-container *ngIf="!loading && isRecruiter">
+        <div class="figures">
+          <a class="figure" routerLink="/recruiter"><b>{{ openJobs }}</b><span>Open roles</span></a>
+          <a class="figure accent" routerLink="/recruiter" [queryParams]="{view: 'pipeline'}"><b>{{ count('PENDING') }}</b><span>New applications to review</span></a>
+          <a class="figure" routerLink="/interviews"><b>{{ upcoming.length }}</b><span>Upcoming interviews</span></a>
+          <a class="figure" routerLink="/analytics"><b>{{ count('HIRED') }}</b><span>Hires</span></a>
+        </div>
+
+        <div class="grid aside">
+          <section class="sheet" aria-labelledby="review-title">
+            <div class="sheet-head"><h2 id="review-title">Waiting for your review</h2><a class="btn btn-quiet btn-sm" routerLink="/recruiter" [queryParams]="{view: 'pipeline'}">Open pipeline</a></div>
+            <div class="list" *ngIf="toReview.length; else allReviewed">
+              <a class="item" *ngFor="let app of toReview" routerLink="/recruiter" [queryParams]="{view: 'pipeline', app: app.id}">
+                <span class="avatar" aria-hidden="true">{{ initials(app.candidateName) }}</span>
+                <div class="item-main"><h3>{{ app.candidateName || 'Candidate' }}</h3><small>{{ app.jobTitle }} · applied {{ ago(app.createdAt) }}</small></div>
+                <sr-status [value]="app.status" />
+              </a>
+            </div>
+            <ng-template #allReviewed>
+              <div class="empty"><span class="empty-mark"><sr-icon name="check" /></span>
+                <h3>{{ applications.length ? 'You are up to date' : 'No applications yet' }}</h3>
+                <p>{{ applications.length ? 'Every application has been reviewed.' : (jobs.length ? 'Applications show up here as candidates apply.' : 'Post your first role to start receiving applications.') }}</p>
+                <a class="btn btn-primary" *ngIf="!jobs.length" routerLink="/recruiter" [queryParams]="{new: 1}">Post a job</a></div>
+            </ng-template>
+          </section>
+
+          <div class="stack">
+            <section class="sheet" aria-labelledby="soon-title">
+              <div class="sheet-head"><h2 id="soon-title">Coming up</h2><a class="btn btn-quiet btn-sm" routerLink="/interviews">Calendar</a></div>
+              <div class="list" *ngIf="upcoming.length; else nothingSoon">
+                <div class="item" *ngFor="let i of upcoming.slice(0, 4)">
+                  <div class="item-main"><h3>{{ i.candidateName || 'Candidate' }}</h3><small>{{ i.jobTitle }} · {{ dateTime(i.scheduledAt) }}</small></div>
+                  <span class="status wait" *ngIf="i.pendingDelayRequest">New time asked</span>
+                </div>
+              </div>
+              <ng-template #nothingSoon><div class="sheet-body"><p class="muted">No interviews scheduled.</p></div></ng-template>
+            </section>
+            <section class="sheet" aria-labelledby="roles-title">
+              <div class="sheet-head"><h2 id="roles-title">Your open roles</h2></div>
+              <div class="list" *ngIf="openRoles.length; else noRoles">
+                <a class="item" *ngFor="let job of openRoles.slice(0, 5)" routerLink="/recruiter" [queryParams]="{job: job.id}">
+                  <div class="item-main"><h3>{{ job.title }}</h3><small>{{ job.location }}</small></div>
+                  <small><strong>{{ job.applicationCount ?? 0 }}</strong> applied</small>
+                </a>
+              </div>
+              <ng-template #noRoles><div class="sheet-body"><p class="muted">No open roles.</p></div></ng-template>
+            </section>
+          </div>
+        </div>
+      </ng-container>
     </div>
-
-    <div class="state" *ngIf="loading"><span class="loading-dots" aria-hidden="true"></span>Preparing your overview…</div>
-
-    <!-- ================= CANDIDATE ================= -->
-    <ng-container *ngIf="!loading && isCandidate">
-      <section class="dashboard-hero" *ngIf="!cvs.length" aria-label="Get started">
-        <div><span class="hero-eyebrow">First step</span><h2>Upload your CV to start applying.</h2><p>Get an ATS review, personalised role recommendations and one-click applications.</p><a class="button mint-button" routerLink="/cvs">Upload my CV <span aria-hidden="true">→</span></a></div>
-        <div class="dashboard-hero-art" aria-hidden="true"><span>CV</span><i></i><b></b></div>
-      </section>
-
-      <div class="stat-row">
-        <a class="stat-tile" routerLink="/applications"><small>Applications</small><strong>{{applications.length}}</strong><span>{{activeApplications}} in progress</span></a>
-        <a class="stat-tile" routerLink="/interviews" [class.highlight]="upcoming.length"><small>Upcoming interviews</small><strong>{{upcoming.length}}</strong><span>{{upcoming[0] ? (upcoming[0].scheduledAt | date:'EEE d MMM, HH:mm') : 'None scheduled'}}</span></a>
-        <a class="stat-tile" routerLink="/cvs"><small>CVs</small><strong>{{cvs.length}}</strong><span>{{cvs.length ? 'Ready to apply' : 'Upload one to apply'}}</span></a>
-        <a class="stat-tile" routerLink="/notifications" [class.highlight]="unread"><small>Unread updates</small><strong>{{unread}}</strong><span>{{unread ? 'Open your inbox' : 'All caught up'}}</span></a>
-      </div>
-
-      <div class="split dashboard-split">
-        <section class="panel">
-          <div class="section-heading"><div><h2>Recent applications</h2><p>Latest status for each role.</p></div><a class="link-button" routerLink="/applications">All →</a></div>
-          <div class="empty-state compact-empty" *ngIf="!applications.length"><h3>No applications yet</h3><p>Find a role and apply with your CV.</p><a class="button primary" routerLink="/jobs">Explore roles</a></div>
-          <ul class="dash-list" *ngIf="applications.length">
-            <li *ngFor="let a of applications.slice(0,5)"><div><strong>{{a.jobTitle || 'Role'}}</strong><small>Updated {{(a.updatedAt || a.createdAt) | date:'mediumDate'}}</small></div><span class="pill" [ngClass]="statusClass(a.status)">{{label(a.status)}}</span></li>
-          </ul>
-        </section>
-        <section class="panel">
-          <div class="section-heading"><div><h2>Recommended for you</h2><p>Based on your latest CV.</p></div><a class="link-button" routerLink="/jobs">Browse →</a></div>
-          <div class="empty-state compact-empty" *ngIf="!recommendations.length"><h3>No recommendations yet</h3><p>{{cvs.length ? 'New matches appear as recruiters publish roles.' : 'Upload a CV to get personalised matches.'}}</p></div>
-          <ul class="dash-list" *ngIf="recommendations.length">
-            <li *ngFor="let r of recommendations.slice(0,5)"><div><a [routerLink]="['/jobs', r.jobId]"><strong>{{r.title}}</strong></a><small>{{r.location || 'Location not specified'}} · {{r.reason}}</small></div><span class="match-score">{{r.score | number:'1.0-0'}}%</span></li>
-          </ul>
-        </section>
-      </div>
-
-      <section class="panel" *ngIf="upcoming.length">
-        <div class="section-heading"><div><h2>Next interviews</h2></div><a class="link-button" routerLink="/interviews">All →</a></div>
-        <ul class="dash-list"><li *ngFor="let i of upcoming.slice(0,3)"><div><strong>{{i.jobTitle || 'Interview'}}</strong><small>{{i.scheduledAt | date:'EEEE d MMMM, HH:mm'}} · {{i.durationMinutes || 45}} min</small></div><a class="button primary small" *ngIf="i.externalMeetingUrl" [href]="i.externalMeetingUrl" target="_blank" rel="noopener noreferrer">Join</a></li></ul>
-      </section>
-    </ng-container>
-
-    <!-- ================= RECRUITER ================= -->
-    <ng-container *ngIf="!loading && isRecruiter">
-      <section class="dashboard-hero" *ngIf="!jobs.length" aria-label="Get started">
-        <div><span class="hero-eyebrow">First step</span><h2>Publish your first role.</h2><p>Add your business, draft a role and publish it to start receiving applications.</p><a class="button mint-button" routerLink="/recruiter">Open recruiter workspace <span aria-hidden="true">→</span></a></div>
-        <div class="dashboard-hero-art" aria-hidden="true"><span>SR</span><i></i><b></b></div>
-      </section>
-
-      <div class="stat-row">
-        <a class="stat-tile" routerLink="/recruiter"><small>Published roles</small><strong>{{count(jobs,'PUBLISHED')}}</strong><span>{{count(jobs,'DRAFT')}} drafts</span></a>
-        <a class="stat-tile" routerLink="/recruiter" [class.highlight]="newApplications"><small>New applications</small><strong>{{newApplications}}</strong><span>{{applications.length}} in total</span></a>
-        <a class="stat-tile" routerLink="/interviews"><small>Upcoming interviews</small><strong>{{upcoming.length}}</strong><span>{{upcoming[0] ? (upcoming[0].scheduledAt | date:'EEE d MMM, HH:mm') : 'None scheduled'}}</span></a>
-        <a class="stat-tile" routerLink="/recruiter"><small>Hired</small><strong>{{count(applications,'HIRED')}}</strong><span>{{count(applications,'INTERVIEW')}} at interview stage</span></a>
-      </div>
-
-      <div class="split dashboard-split">
-        <section class="panel">
-          <div class="section-heading"><div><h2>Applications to review</h2><p>Newest first.</p></div><a class="link-button" routerLink="/recruiter">Review →</a></div>
-          <div class="empty-state compact-empty" *ngIf="!applications.length"><h3>No applications yet</h3><p>They appear here as soon as candidates apply.</p></div>
-          <ul class="dash-list" *ngIf="applications.length">
-            <li *ngFor="let a of recentApplications"><div><strong>{{a.candidateName || 'Candidate'}}</strong><small>{{a.jobTitle || 'Role'}} · {{a.createdAt | date:'mediumDate'}}</small></div><span class="pill" [ngClass]="statusClass(a.status)">{{label(a.status)}}</span></li>
-          </ul>
-        </section>
-        <section class="panel">
-          <div class="section-heading"><div><h2>Your roles</h2><p>Applications per role.</p></div><a class="link-button" routerLink="/recruiter">Manage →</a></div>
-          <div class="empty-state compact-empty" *ngIf="!jobs.length"><h3>No roles yet</h3></div>
-          <ul class="dash-list" *ngIf="jobs.length">
-            <li *ngFor="let j of jobs.slice(0,6)"><div><strong>{{j.title}}</strong><small>{{j.location || '—'}} · {{applicationsFor(j.id)}} applications</small></div><span class="pill" [ngClass]="j.status==='PUBLISHED'?'success':'neutral'">{{label(j.status)}}</span></li>
-          </ul>
-        </section>
-      </div>
-      <div class="card-grid">
-        <article class="feature-card"><span class="feature-icon" aria-hidden="true">↗</span><h3>Hiring analytics</h3><p>Track offers and application trends, then export a PDF report.</p><a class="button secondary" routerLink="/analytics">Open analytics</a></article>
-        <article class="feature-card"><span class="feature-icon" aria-hidden="true">◇</span><h3>Your plan</h3><p>Check your subscription and invoices.</p><a class="button secondary" routerLink="/subscriptions">Plans & billing</a></article>
-        <article class="feature-card"><span class="feature-icon" aria-hidden="true">◉</span><h3>Notifications</h3><p>{{unread ? unread + ' unread updates.' : 'You are all caught up.'}}</p><a class="button secondary" routerLink="/notifications">Open inbox</a></article>
-      </div>
-    </ng-container>
   `
 })
 export class DashboardComponent implements OnInit {
+  readonly ago = ago;
+  readonly dateTime = dateTime;
+  readonly initials = initials;
   loading = true;
   applications: Application[] = [];
   interviews: Interview[] = [];
   cvs: CandidateCv[] = [];
   recommendations: JobRecommendation[] = [];
   jobs: Job[] = [];
-  unread = 0;
 
   constructor(public readonly auth: AuthService, private readonly router: Router, private readonly recruitment: RecruitmentApiService,
-              private readonly cvApi: CvApiService, private readonly interviewsApi: InterviewApiService, private readonly notifications: NotificationApiService) {}
+              private readonly cvApi: CvApiService, private readonly interviewsApi: InterviewApiService) {}
 
   get isCandidate() { return this.auth.hasRole('CANDIDATE'); }
   get isRecruiter() { return this.auth.hasRole('RECRUITER'); }
   get firstName() { return this.auth.user()?.fullName?.trim().split(/\s+/)[0] || 'there'; }
   get greeting() { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; }
-  get upcoming() { const now = Date.now(); return this.interviews.filter(i => i.status === 'SCHEDULED' && new Date(i.scheduledAt).getTime() >= now).sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt)); }
-  get activeApplications() { return this.applications.filter(a => ['PENDING', 'REVIEWING', 'INTERVIEW'].includes(a.status)).length; }
-  get newApplications() { return this.applications.filter(a => a.status === 'PENDING').length; }
-  get recentApplications() { return [...this.applications].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')).slice(0, 6); }
-  count(list: {status: string}[], status: string) { return list.filter(x => x.status === status).length; }
-  applicationsFor(jobId: string) { return this.applications.filter(a => a.jobId === jobId).length; }
-  label(s: string) { return s.charAt(0) + s.slice(1).toLowerCase(); }
-  statusClass(s: string) { return s === 'HIRED' || s === 'PUBLISHED' ? 'success' : s === 'INTERVIEW' ? 'warning' : s === 'REJECTED' || s === 'UNAVAILABLE' ? 'neutral' : ''; }
+  get upcoming() {
+    const now = Date.now();
+    return this.interviews.filter(i => i.status === 'SCHEDULED' && new Date(i.scheduledAt).getTime() >= now)
+      .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
+  }
+  get active() { return this.applications.filter(a => ['PENDING', 'REVIEWING', 'INTERVIEW'].includes(a.status)).length; }
+  get recent() { return this.applications.slice(0, 4); }
+  get toReview() { return this.applications.filter(a => a.status === 'PENDING').slice(0, 6); }
+  get openRoles() { return this.jobs.filter(j => j.status === 'OPEN'); }
+  get openJobs() { return this.openRoles.length; }
+  count(status: string) { return this.applications.filter(a => a.status === status).length; }
+
+  get candidateSummary() {
+    if (!this.applications.length) return 'Start by uploading your CV, then apply to roles that fit.';
+    const next = this.upcoming[0];
+    if (next) return `You have an interview for ${next.jobTitle || 'a role'} on ${dateTime(next.scheduledAt)}.`;
+    return `${this.active} of your applications ${this.active === 1 ? 'is' : 'are'} moving through hiring.`;
+  }
+  get recruiterSummary() {
+    const pending = this.count('PENDING');
+    if (!this.jobs.length) return 'Post a role to start receiving applications.';
+    return pending ? `${pending} new ${pending === 1 ? 'application is' : 'applications are'} waiting for your review.` : 'You have reviewed every new application.';
+  }
 
   ngOnInit() {
     if (this.auth.hasRole('PLATFORM_ADMINISTRATOR')) { void this.router.navigateByUrl('/admin'); return; }
-    const unread$ = soft(this.notifications.unreadCount(), {unread: 0});
+    const byNewest = (a: Application, b: Application) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt);
     if (this.isRecruiter) {
-      forkJoin({ jobs: soft(this.recruitment.recruiterJobs(), [] as Job[]), applications: soft(this.recruitment.recruiterApplications(), [] as Application[]),
-                 interviews: soft(this.interviewsApi.recruiter(), [] as Interview[]), unread: unread$ })
-        .subscribe(r => { this.jobs = r.jobs; this.applications = r.applications; this.interviews = r.interviews; this.unread = r.unread.unread; this.loading = false; });
+      forkJoin({
+        jobs: soft(this.recruitment.recruiterJobs(), [] as Job[]),
+        applications: soft(this.recruitment.recruiterApplications(), [] as Application[]),
+        interviews: soft(this.interviewsApi.recruiter(), [] as Interview[])
+      }).subscribe(r => { this.jobs = r.jobs; this.applications = [...r.applications].sort(byNewest); this.interviews = r.interviews; this.loading = false; });
     } else {
-      forkJoin({ applications: soft(this.recruitment.candidateApplications(), [] as Application[]), cvs: soft(this.cvApi.list(), [] as CandidateCv[]),
-                 recommendations: soft(this.cvApi.recommendations(), [] as JobRecommendation[]), interviews: soft(this.interviewsApi.candidate(), [] as Interview[]), unread: unread$ })
-        .subscribe(r => {
-          this.applications = [...r.applications].sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt));
-          this.cvs = r.cvs.filter(c => c.status === 'ACTIVE'); this.recommendations = r.recommendations; this.interviews = r.interviews; this.unread = r.unread.unread; this.loading = false;
-        });
+      forkJoin({
+        applications: soft(this.recruitment.candidateApplications(), [] as Application[]),
+        cvs: soft(this.cvApi.list(), [] as CandidateCv[]),
+        recommendations: soft(this.cvApi.recommendations(), [] as JobRecommendation[]),
+        interviews: soft(this.interviewsApi.candidate(), [] as Interview[])
+      }).subscribe(r => {
+        this.applications = [...r.applications].sort(byNewest);
+        this.cvs = r.cvs.filter(c => c.status === 'ACTIVE');
+        this.recommendations = r.recommendations;
+        this.interviews = r.interviews;
+        this.loading = false;
+      });
     }
   }
 }

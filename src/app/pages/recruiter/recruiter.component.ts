@@ -1,198 +1,412 @@
-import { CommonModule, DatePipe } from '@angular/common';
-import { Component, OnInit } from '@angular/core';
-import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
-import { RouterLink } from '@angular/router';
-import { apiError } from '../../core/api-error';
-import { Application, Business, Job, JobRequest } from '../../models/api.models';
-import { RecruitmentApiService } from '../../services/recruitment-api.service';
+import {CommonModule} from '@angular/common';
+import {Component, OnInit} from '@angular/core';
+import {FormBuilder, FormsModule, ReactiveFormsModule, Validators} from '@angular/forms';
+import {ActivatedRoute, Router, RouterLink} from '@angular/router';
+import {catchError, forkJoin, of} from 'rxjs';
+import {apiError} from '../../core/api-error';
+import {ApiStatusService} from '../../core/api-status.service';
+import {Application, ApplicationStatus, Business, Interview, Job, JobRequest} from '../../models/api.models';
+import {InterviewApiService} from '../../services/interview-api.service';
+import {RecruitmentApiService} from '../../services/recruitment-api.service';
+import {IconComponent} from '../../shared/icon.component';
+import {CONTRACT_TYPES, ago, dateOnly, dateTime, initials} from '../../shared/labels';
+import {StatusComponent} from '../../shared/status.component';
 
-type RecruiterTab = 'jobs' | 'applications' | 'businesses';
+type Tab = 'jobs' | 'pipeline' | 'company';
+const LANES: {status: ApplicationStatus; label: string}[] = [
+  {status: 'PENDING', label: 'Applied'},
+  {status: 'REVIEWING', label: 'In review'},
+  {status: 'INTERVIEW', label: 'Interview'},
+  {status: 'HIRED', label: 'Hired'},
+  {status: 'REJECTED', label: 'Not selected'}
+];
 
 @Component({
   standalone: true,
-  imports: [CommonModule, DatePipe, ReactiveFormsModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, ReactiveFormsModule, RouterLink, IconComponent, StatusComponent],
   template: `
-    <div class="page-intro"><span class="page-kicker">RECRUITER WORKSPACE</span><h1>Hiring, with a clear next step.</h1><p>Manage your businesses and roles, then keep candidate conversations moving.</p></div>
-    <div class="recruiter-summary" aria-label="Recruiting summary">
-      <div><span class="summary-icon">▦</span><span><strong>{{publishedCount}}</strong><small>Published roles</small></span></div>
-      <div><span class="summary-icon">◷</span><span><strong>{{applications.length}}</strong><small>Applications to review</small></span></div>
-      <div><span class="summary-icon">◎</span><span><strong>{{businesses.length}}</strong><small>Businesses</small></span></div>
-    </div>
-    <div class="tabs" role="tablist" aria-label="Recruiter workspace sections">
-      <button type="button" role="tab" [attr.aria-selected]="tab==='jobs'" [class.active]="tab==='jobs'" (click)="setTab('jobs')">Job offers <span>{{jobs.length}}</span></button>
-      <button type="button" role="tab" [attr.aria-selected]="tab==='applications'" [class.active]="tab==='applications'" (click)="setTab('applications')">Applications <span>{{applications.length}}</span></button>
-      <button type="button" role="tab" [attr.aria-selected]="tab==='businesses'" [class.active]="tab==='businesses'" (click)="setTab('businesses')">Businesses <span>{{businesses.length}}</span></button>
-    </div>
+    <div class="page">
+      <div class="page-head">
+        <div><h1>Jobs & candidates</h1><p>Post roles, review applicants and move them through your hiring stages.</p></div>
+        <div class="page-actions"><button class="btn btn-primary" type="button" (click)="newJob()"><sr-icon name="plus" />Post a job</button></div>
+      </div>
 
-    <div class="auth-message success" role="status" *ngIf="message">{{message}}</div>
-    <div class="alert-error" role="alert" *ngIf="errorMessage"><span>{{errorMessage}}</span><button class="secondary" type="button" (click)="load()">Try again</button></div>
+      <div class="alert error" role="alert" *ngIf="error"><p>{{ error }}</p><button class="btn btn-sm" type="button" (click)="error = ''">Dismiss</button></div>
 
-    <section *ngIf="tab==='jobs'" class="recruiter-section" aria-label="Job offers">
-      <div class="section-heading"><div><h2>Your roles</h2><p>Create roles as drafts, review the details, then publish when ready.</p></div><button class="primary" type="button" (click)="startNewJob()" [disabled]="!businesses.length">＋ Create a role</button></div>
-      <div class="empty-state" *ngIf="!loading && !jobs.length"><div class="empty-illustration" aria-hidden="true">▦</div><h3>No roles yet</h3><p>Start with a draft. You can review it and publish when your team is ready.</p><button class="primary" type="button" (click)="startNewJob()" [disabled]="!businesses.length">Create your first role</button><button class="link-button" *ngIf="!businesses.length" type="button" (click)="setTab('businesses')">Add a business first</button></div>
-      <div class="jobs-admin-list" *ngIf="jobs.length">
-        <article class="admin-job-card" *ngFor="let job of jobs; trackBy: trackJob">
-          <div class="admin-job-main"><div class="admin-job-title"><span class="job-company-mark" aria-hidden="true">{{job.title.slice(0,1).toUpperCase()}}</span><div><h3>{{job.title}}</h3><p>{{job.location || 'Location not specified'}} <span>·</span> {{job.contractType || 'Contract type not specified'}}</p></div></div><span class="pill" [ngClass]="statusClass(job.status)">{{job.status}}</span></div>
-          <p class="admin-job-description">{{job.description}}</p>
-          <div class="admin-job-meta"><span>{{businessName(job.businessId)}}</span><span>Updated {{job.updatedAt | date:'mediumDate'}}</span><span *ngIf="job.expiresAt">Closes {{job.expiresAt | date:'mediumDate'}}</span></div>
-          <div class="actions admin-job-actions">
-            <button class="secondary" type="button" (click)="editJob(job)" [disabled]="busyId===job.id">Edit</button>
-            <button class="primary" type="button" *ngIf="job.status==='DRAFT'" (click)="publish(job)" [disabled]="busyId===job.id">{{busyId===job.id?'Working…':'Publish role'}}</button>
-            <button class="secondary" type="button" *ngIf="job.status==='PUBLISHED'" (click)="changeJobState(job,'close')" [disabled]="busyId===job.id">Close role</button>
-            <button class="secondary" type="button" *ngIf="job.status==='CLOSED'" (click)="changeJobState(job,'reopen')" [disabled]="busyId===job.id">Reopen role</button>
-            <button class="danger" type="button" *ngIf="job.status==='DRAFT' || job.status==='CLOSED'" (click)="removeJob(job)" [disabled]="busyId===job.id">Delete</button>
+      <div class="alert notice" *ngIf="!loading && !businesses.length && tab !== 'company'">
+        <p><strong>Add your company first.</strong> Candidates see its name, city and description on every job you post.</p>
+        <button class="btn btn-sm btn-primary" type="button" (click)="setTab('company')">Add company</button>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="Workspace sections">
+        <button role="tab" [attr.aria-selected]="tab === 'jobs'" (click)="setTab('jobs')">Jobs<span class="count">{{ jobs.length }}</span></button>
+        <button role="tab" [attr.aria-selected]="tab === 'pipeline'" (click)="setTab('pipeline')">Pipeline<span class="count">{{ applications.length }}</span></button>
+        <button role="tab" [attr.aria-selected]="tab === 'company'" (click)="setTab('company')">Company</button>
+      </div>
+
+      <div class="sheet" *ngIf="loading"><div class="sheet-pad stack"><div class="skeleton block" *ngFor="let s of [1,2,3]"></div></div></div>
+
+      <!-- ======================================== jobs -->
+      <section class="sheet" *ngIf="!loading && tab === 'jobs'" aria-label="Your jobs">
+        <div class="table-wrap" *ngIf="jobs.length; else noJobs">
+          <table>
+            <thead><tr><th>Role</th><th>Status</th><th class="num">Applicants</th><th>Posted</th><th><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody>
+              <tr *ngFor="let job of visibleJobs; trackBy: trackById">
+                <td><div class="cell-title">{{ job.title }}</div><small>{{ job.location }}{{ job.location && job.contractType ? ' · ' : '' }}{{ job.contractType }}</small></td>
+                <td><sr-status [value]="job.status" /></td>
+                <td class="num"><button class="link-btn" type="button" (click)="openPipeline(job.id)">{{ job.applicationCount ?? 0 }}</button></td>
+                <td><small>{{ dateOnly(job.createdAt) }}</small></td>
+                <td>
+                  <div class="row end" style="flex-wrap:nowrap">
+                    <a class="btn btn-quiet btn-sm" *ngIf="job.status === 'OPEN'" [routerLink]="['/jobs', job.id]" title="View public page"><sr-icon name="external" /><span class="sr-only">View public page</span></a>
+                    <button class="btn btn-sm" type="button" (click)="editJob(job)" [disabled]="busy === job.id">Edit</button>
+                    <button class="btn btn-sm" type="button" *ngIf="job.status === 'OPEN'" (click)="setJobState(job, 'close')" [disabled]="busy === job.id">Close</button>
+                    <button class="btn btn-sm" type="button" *ngIf="job.status === 'CLOSED'" (click)="setJobState(job, 'reopen')" [disabled]="busy === job.id">Reopen</button>
+                    <button class="btn btn-sm btn-danger" type="button" (click)="removeJob(job)" [disabled]="busy === job.id" title="Delete role"><sr-icon name="trash" /><span class="sr-only">Delete</span></button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <ng-template #noJobs>
+          <div class="empty"><span class="empty-mark"><sr-icon name="briefcase" /></span><h3>No roles yet</h3>
+            <p>Post a role and it appears on the public job board right away.</p>
+            <button class="btn btn-primary" type="button" (click)="newJob()">Post a job</button></div>
+        </ng-template>
+      </section>
+
+      <!-- ======================================== pipeline -->
+      <ng-container *ngIf="!loading && tab === 'pipeline'">
+        <div class="row between">
+          <label class="field" style="min-width:260px;max-width:360px"><span class="sr-only">Role</span>
+            <select [(ngModel)]="jobFilter" (ngModelChange)="syncUrl()">
+              <option value="">All roles ({{ applications.length }} applicants)</option>
+              <option *ngFor="let job of jobs" [value]="job.id">{{ job.title }} ({{ job.applicationCount ?? 0 }})</option>
+            </select>
+          </label>
+          <small>Select a candidate to read their message and change their stage.</small>
+        </div>
+
+        <div class="pipeline" *ngIf="applications.length; else noApplicants">
+          <section class="lane" *ngFor="let lane of lanes" [attr.aria-label]="lane.label">
+            <div class="lane-head">{{ lane.label }}<span>{{ inLane(lane.status).length }}</span></div>
+            <button type="button" class="card" *ngFor="let app of inLane(lane.status); trackBy: trackById"
+                    style="text-align:left;cursor:pointer;font:inherit;color:inherit" [style.box-shadow]="app.id === selected?.id ? 'inset 0 0 0 2px var(--olive)' : null"
+                    (click)="openApplication(app)">
+              <div class="row" style="flex-wrap:nowrap"><span class="avatar" style="width:28px;height:28px;font-size:.72rem" aria-hidden="true">{{ initials(app.candidateName) }}</span>
+                <h4 class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ app.candidateName || 'Candidate' }}</h4></div>
+              <div class="meta"><span>{{ app.jobTitle }}</span></div>
+              <div class="meta"><span>{{ ago(app.createdAt) }}</span><span *ngIf="interviewFor(app)" style="color:var(--plum)"><sr-icon name="calendar" />{{ dateTime(interviewFor(app)!.scheduledAt) }}</span></div>
+            </button>
+            <small *ngIf="!inLane(lane.status).length" style="padding:4px">No one here.</small>
+          </section>
+        </div>
+        <ng-template #noApplicants>
+          <div class="sheet empty"><span class="empty-mark"><sr-icon name="users" /></span><h3>No applicants yet</h3>
+            <p>Applications for your open roles appear here. Share your job links to reach more candidates.</p></div>
+        </ng-template>
+      </ng-container>
+
+      <!-- ======================================== company -->
+      <ng-container *ngIf="!loading && tab === 'company'">
+        <section class="sheet" *ngFor="let b of businesses">
+          <div class="sheet-head">
+            <div class="row"><span class="logo" aria-hidden="true">{{ initials(b.name) }}</span>
+              <div><h2>{{ b.name }}</h2><small>{{ b.industry }}{{ b.industry && b.city ? ' · ' : '' }}{{ b.city }}{{ b.city && b.country ? ', ' : '' }}{{ b.country }}</small></div></div>
+            <div class="row"><sr-status [value]="b.status" /><button class="btn btn-sm" type="button" (click)="editBusiness(b)">Edit</button></div>
           </div>
-        </article>
-      </div>
-      <p class="state" *ngIf="loading">Loading your roles…</p>
-    </section>
+          <div class="sheet-body"><p>{{ b.description || 'No description yet. A short description helps candidates decide to apply.' }}</p>
+            <p class="small" *ngIf="b.status === 'INACTIVE'" style="margin-top:8px">An administrator deactivated this company. Its roles are closed and new roles cannot be posted.</p></div>
+        </section>
+        <section class="sheet" *ngIf="!businesses.length || businessEditing === 'new'">
+          <div class="sheet-head"><div><h2>{{ businesses.length ? 'Add another company' : 'Add your company' }}</h2><p>This is what candidates see next to your roles.</p></div></div>
+          <ng-container *ngTemplateOutlet="businessFormTpl"></ng-container>
+        </section>
+        <button class="btn" type="button" *ngIf="businesses.length && businessEditing !== 'new'" (click)="newBusiness()" style="justify-self:start"><sr-icon name="plus" />Add another company</button>
+      </ng-container>
+    </div>
 
-    <section *ngIf="tab==='applications'" aria-label="Candidate applications">
-      <div class="section-heading"><div><h2>Candidate applications</h2><p>Review each application and update its current stage.</p></div><a class="button secondary" routerLink="/interviews">View interviews</a></div>
-      <div class="state" *ngIf="loading">Loading applications…</div>
-      <div class="empty-state" *ngIf="!loading && !applications.length"><div class="empty-illustration" aria-hidden="true">◷</div><h3>No applications to review</h3><p>Applications for your published roles will appear here.</p><button class="secondary" type="button" (click)="setTab('jobs')">Review job offers</button></div>
-      <div class="application-list" *ngIf="applications.length">
-        <article class="application-card" *ngFor="let application of applications; trackBy: trackApplication">
-          <div class="application-person"><span class="avatar-light" aria-hidden="true">{{(application.candidateName || 'C').slice(0,1).toUpperCase()}}</span><div><h3>{{application.candidateName || 'Candidate ' + application.candidateId.slice(0,8)}}</h3><p><a *ngIf="application.candidateEmail" [href]="'mailto:' + application.candidateEmail">{{application.candidateEmail}}</a><span *ngIf="!application.candidateEmail">Applied {{application.createdAt | date:'mediumDate'}}</span></p><p *ngIf="application.candidateEmail">Applied {{application.createdAt | date:'mediumDate'}}</p></div></div>
-          <div class="application-role"><small>ROLE</small><strong>{{application.jobTitle || jobTitle(application.jobId)}}</strong><p class="application-message" *ngIf="application.message">“{{application.message}}”</p></div>
-          <div class="application-stage"><label [for]="'status-'+application.id">Stage</label><select [id]="'status-'+application.id" [(ngModel)]="applicationStatus[application.id]" [ngModelOptions]="{standalone:true}"><option *ngFor="let status of applicationStatuses" [value]="status">{{statusLabel(status)}}</option></select></div>
-          <div class="actions"><button class="secondary" type="button" (click)="saveApplicationStatus(application)" [disabled]="busyId===application.id || applicationStatus[application.id]===application.status">{{busyId===application.id?'Saving…':'Save stage'}}</button><a class="button primary" *ngIf="application.status!=='REJECTED' && application.status!=='UNAVAILABLE'" routerLink="/interviews" [queryParams]="{applicationId: application.id}">Schedule interview</a></div>
-        </article>
-      </div>
-    </section>
-
-    <section *ngIf="tab==='businesses'" aria-label="Businesses">
-      <div class="section-heading"><div><h2>Your businesses</h2><p>Roles are published under the business that owns the opportunity.</p></div></div>
-      <div class="split">
-        <form class="panel form-stack" [formGroup]="businessForm" (ngSubmit)="createBusiness()">
-          <div><span class="eyebrow">BUSINESS PROFILE</span><h2>Add a business</h2><p class="muted">Add a clear profile so candidates know who is hiring.</p></div>
-          <label>Business name<input formControlName="name" placeholder="e.g. Northstar Studio"></label>
-          <div class="grid2"><label>Industry<input formControlName="industry" placeholder="e.g. Technology"></label><label>Website<input formControlName="website" type="url" placeholder="https://example.com"></label></div>
-          <label>Description<textarea formControlName="description" placeholder="What does your organization do?"></textarea></label>
-          <div class="grid2"><label>City<input formControlName="city" placeholder="City"></label><label>Country<input formControlName="country" placeholder="Country"></label></div>
-          <label>Address<input formControlName="address" placeholder="Street address (optional)"></label>
-          <button class="primary" type="submit" [disabled]="businessForm.invalid || busyId==='business'">{{busyId==='business'?'Saving…':'Create business'}}</button>
+    <!-- ======================================== job editor -->
+    <div class="dialog-backdrop" *ngIf="jobEditorOpen" (click)="closeJobEditor()">
+      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="job-editor-title" (click)="$event.stopPropagation()" (keydown.escape)="closeJobEditor()">
+        <div class="sheet-head"><h2 id="job-editor-title">{{ editingJobId ? 'Edit role' : 'Post a job' }}</h2>
+          <button class="btn btn-quiet icon-btn" type="button" aria-label="Close" (click)="closeJobEditor()"><sr-icon name="x" /></button></div>
+        <form class="sheet-body form" [formGroup]="jobForm" (ngSubmit)="saveJob()" novalidate>
+          <label class="field" *ngIf="businesses.length > 1 && !editingJobId"><span>Company</span>
+            <select formControlName="businessId"><option *ngFor="let b of activeBusinesses" [value]="b.id">{{ b.name }}</option></select></label>
+          <label class="field"><span>Job title</span><input formControlName="title" placeholder="e.g. Senior Java developer" maxlength="250">
+            <small class="err" *ngIf="jobForm.controls.title.touched && jobForm.controls.title.invalid">Enter a job title.</small></label>
+          <div class="form-grid">
+            <label class="field"><span>Location</span><input formControlName="location" placeholder="Tunis, hybrid, remote…" maxlength="250"></label>
+            <label class="field"><span>Contract</span><select formControlName="contractType"><option *ngFor="let t of contractTypes" [value]="t">{{ t }}</option></select></label>
+          </div>
+          <label class="field"><span>Description</span>
+            <textarea formControlName="description" rows="10" placeholder="What the person will do, the skills you need, and what you offer."></textarea>
+            <small class="hint">Candidates read this first, and the CV matcher uses it to suggest your role to the right people.</small>
+            <small class="err" *ngIf="jobForm.controls.description.touched && jobForm.controls.description.invalid">Add a description.</small></label>
+          <div class="row end">
+            <button class="btn" type="button" (click)="closeJobEditor()">Cancel</button>
+            <button class="btn btn-primary" type="submit" [disabled]="busy === 'job'">{{ busy === 'job' ? 'Saving…' : editingJobId ? 'Save changes' : 'Publish job' }}</button>
+          </div>
         </form>
-        <div class="business-list">
-          <div class="empty-state" *ngIf="!loading && !businesses.length"><div class="empty-illustration" aria-hidden="true">◎</div><h3>Your business profile will live here</h3><p>Create a business to start drafting roles for your team.</p></div>
-          <article class="business-card" *ngFor="let business of businesses"><div class="business-card-top"><span class="job-company-mark" aria-hidden="true">{{business.name.slice(0,1).toUpperCase()}}</span><span class="pill" [ngClass]="business.status==='ACTIVE'?'success':'neutral'">{{business.status}}</span></div><h3>{{business.name}}</h3><p>{{business.description || 'Add a short description to help candidates understand your organization.'}}</p><div class="business-meta"><span *ngIf="business.industry">{{business.industry}}</span><span *ngIf="business.city || business.country">{{business.city}}{{business.city && business.country ? ', ' : ''}}{{business.country}}</span><a *ngIf="business.website" [href]="safeWebsite(business.website)" target="_blank" rel="noopener noreferrer">Visit website ↗</a></div></article>
-          <p class="state" *ngIf="loading">Loading businesses…</p>
+      </div>
+    </div>
+
+    <!-- ======================================== application panel -->
+    <div class="dialog-backdrop" *ngIf="selected as app" (click)="closeApplication()">
+      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="app-title" (click)="$event.stopPropagation()" (keydown.escape)="closeApplication()">
+        <div class="sheet-head">
+          <div class="row"><span class="avatar lg" aria-hidden="true">{{ initials(app.candidateName) }}</span>
+            <div><h2 id="app-title">{{ app.candidateName || 'Candidate' }}</h2><small>Applied for {{ app.jobTitle }} · {{ ago(app.createdAt) }}</small></div></div>
+          <button class="btn btn-quiet icon-btn" type="button" aria-label="Close" (click)="closeApplication()"><sr-icon name="x" /></button>
+        </div>
+        <div class="sheet-body stack" style="gap:18px">
+          <div class="row"><sr-status [value]="app.status" />
+            <a *ngIf="app.candidateEmail" class="row small" [href]="'mailto:' + app.candidateEmail"><sr-icon name="mail" />{{ app.candidateEmail }}</a></div>
+
+          <div class="stack tight">
+            <span class="label">Message from the candidate</span>
+            <blockquote class="quote" *ngIf="app.message; else noMessage">{{ app.message }}</blockquote>
+            <ng-template #noMessage><p class="muted">The candidate did not add a message.</p></ng-template>
+          </div>
+
+          <div class="stack tight" *ngIf="app.status !== 'UNAVAILABLE'">
+            <span class="label">Move to stage</span>
+            <div class="segmented" role="group" aria-label="Application stage" style="flex-wrap:wrap">
+              <button type="button" *ngFor="let lane of lanes" [attr.aria-pressed]="app.status === lane.status"
+                      [disabled]="busy === app.id" (click)="move(app, lane.status)">{{ lane.label }}</button>
+            </div>
+          </div>
+
+          <div class="well stack" *ngIf="interviewFor(app) as i; else bookTpl">
+            <strong>Interview {{ i.status === 'SCHEDULED' ? 'booked' : (i.status === 'DONE' ? 'completed' : 'cancelled') }}</strong>
+            <span class="small">{{ dateTime(i.scheduledAt) }} · {{ i.durationMinutes }} min</span>
+            <a class="btn btn-sm" routerLink="/interviews" style="justify-self:start">Manage in Interviews</a>
+          </div>
+          <ng-template #bookTpl>
+            <form class="well form" *ngIf="app.status !== 'REJECTED' && app.status !== 'UNAVAILABLE' && app.status !== 'HIRED'" (ngSubmit)="book(app)" #bookForm="ngForm">
+              <strong>Book an interview</strong>
+              <div class="form-grid">
+                <label class="field"><span>Date and time</span><input type="datetime-local" name="when" [(ngModel)]="booking.when" required [min]="minDate"></label>
+                <label class="field"><span>Duration</span><select name="duration" [(ngModel)]="booking.duration">
+                  <option [ngValue]="30">30 minutes</option><option [ngValue]="45">45 minutes</option><option [ngValue]="60">1 hour</option><option [ngValue]="90">1 hour 30</option></select></label>
+                <label class="field full"><span>Meeting link</span><input type="url" name="link" [(ngModel)]="booking.link" required placeholder="https://meet.google.com/…">
+                  <small class="hint">Zoom, Google Meet, Microsoft Teams or Webex. SmartRecruit sends it to the candidate.</small></label>
+                <label class="field full"><span>Notes for the candidate <span class="hint">optional</span></span><textarea name="notes" [(ngModel)]="booking.notes" rows="3" placeholder="Who they will meet, what to prepare."></textarea></label>
+              </div>
+              <div class="row end"><button class="btn btn-primary" type="submit" [disabled]="busy === 'book' || !bookForm.valid">{{ busy === 'book' ? 'Booking…' : 'Book interview' }}</button></div>
+            </form>
+          </ng-template>
         </div>
       </div>
-    </section>
+    </div>
 
-    <div class="modal-backdrop" *ngIf="showJobEditor" (click)="closeJobEditor()">
-      <section class="job-editor panel" role="dialog" aria-modal="true" aria-labelledby="job-editor-title" (click)="$event.stopPropagation()">
-        <button class="icon-button close-editor" type="button" aria-label="Close editor" (click)="closeJobEditor()">×</button>
-        <span class="eyebrow">{{editingJobId ? 'EDIT ROLE' : 'NEW ROLE'}}</span><h2 id="job-editor-title">{{editingJobId ? 'Update role details' : 'Create a draft role'}}</h2><p class="muted">Review the details before publishing. Draft roles stay private.</p>
-        <form class="form-stack" [formGroup]="jobForm" (ngSubmit)="saveJob()">
-          <label>Business<select formControlName="businessId"><option value="">Select business</option><option *ngFor="let business of businesses" [value]="business.id">{{business.name}}</option></select></label>
-          <label>Role title<input formControlName="title" placeholder="e.g. Senior product designer"></label>
-          <label>Description<textarea formControlName="description" placeholder="Describe the role, responsibilities and what success looks like."></textarea></label>
-          <div class="grid2"><label>Location<input formControlName="location" placeholder="Remote, Tunis, …"></label><label>Employment type<input formControlName="contractType" placeholder="Full-time, contract, …"></label></div>
-          <label>Application deadline <span class="input-hint">Optional</span><input type="date" formControlName="expiresAt"></label>
-          <div class="form-actions"><button class="primary" type="submit" [disabled]="jobForm.invalid || busyId==='job'">{{busyId==='job'?'Saving…':editingJobId?'Save changes':'Save as draft'}}</button><button class="secondary" type="button" (click)="closeJobEditor()">Cancel</button></div>
-        </form>
-      </section>
+    <!-- ======================================== business form -->
+    <ng-template #businessFormTpl>
+      <form class="sheet-body form" [formGroup]="businessForm" (ngSubmit)="saveBusiness()" novalidate>
+        <div class="form-grid">
+          <label class="field full"><span>Company name</span><input formControlName="name" maxlength="200">
+            <small class="err" *ngIf="businessForm.controls.name.touched && businessForm.controls.name.invalid">Enter the company name.</small></label>
+          <label class="field"><span>Industry</span><input formControlName="industry" placeholder="e.g. Financial technology" maxlength="120"></label>
+          <label class="field"><span>Website</span><input formControlName="website" placeholder="https://" maxlength="500"></label>
+          <label class="field"><span>City</span><input formControlName="city" placeholder="Tunis" maxlength="120"></label>
+          <label class="field"><span>Country</span><input formControlName="country" placeholder="Tunisia" maxlength="120"></label>
+          <label class="field full"><span>Address <span class="hint">optional</span></span><input formControlName="address" maxlength="500"></label>
+          <label class="field full"><span>About the company</span><textarea formControlName="description" rows="4" maxlength="2000" placeholder="What you do and what it's like to work with you."></textarea></label>
+        </div>
+        <div class="row end">
+          <button class="btn" type="button" *ngIf="businessEditing" (click)="businessEditing = ''">Cancel</button>
+          <button class="btn btn-primary" type="submit" [disabled]="busy === 'business'">{{ busy === 'business' ? 'Saving…' : (businessEditing && businessEditing !== 'new' ? 'Save company' : 'Add company') }}</button>
+        </div>
+      </form>
+    </ng-template>
+
+    <div class="dialog-backdrop" *ngIf="businessEditing && businessEditing !== 'new'" (click)="businessEditing = ''">
+      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="biz-title" (click)="$event.stopPropagation()">
+        <div class="sheet-head"><h2 id="biz-title">Edit company</h2><button class="btn btn-quiet icon-btn" type="button" aria-label="Close" (click)="businessEditing = ''"><sr-icon name="x" /></button></div>
+        <ng-container *ngTemplateOutlet="businessFormTpl"></ng-container>
+      </div>
     </div>
   `
 })
 export class RecruiterComponent implements OnInit {
-  tab: RecruiterTab = 'jobs';
-  readonly applicationStatuses = ['PENDING', 'REVIEWING', 'INTERVIEW', 'HIRED', 'REJECTED'];
+  readonly lanes = LANES;
+  readonly contractTypes = CONTRACT_TYPES;
+  readonly ago = ago; readonly dateTime = dateTime; readonly dateOnly = dateOnly; readonly initials = initials;
+  tab: Tab = 'jobs';
   businesses: Business[] = [];
   jobs: Job[] = [];
   applications: Application[] = [];
-  applicationStatus: Record<string, string> = {};
+  interviews: Interview[] = [];
+  jobFilter = '';
+  selected: Application | null = null;
   loading = true;
-  busyId = '';
-  message = '';
-  errorMessage = '';
-  showJobEditor = false;
+  busy = '';
+  error = '';
+  jobEditorOpen = false;
   editingJobId = '';
-  businessForm = this.fb.nonNullable.group({ name: ['', [Validators.required, Validators.maxLength(160)]], description: [''], website: [''], industry: [''], address: [''], city: [''], country: [''] });
-  jobForm = this.fb.nonNullable.group({ businessId: ['', Validators.required], title: ['', [Validators.required, Validators.maxLength(180)]], description: ['', [Validators.required, Validators.maxLength(10000)]], location: ['', [Validators.required, Validators.maxLength(180)]], contractType: ['', [Validators.required, Validators.maxLength(80)]], expiresAt: [''] });
+  businessEditing = '';
+  booking = {when: '', duration: 45, link: '', notes: ''};
 
-  constructor(private readonly fb: FormBuilder, private readonly api: RecruitmentApiService) {}
-  get publishedCount() { return this.jobs.filter(job => job.status === 'PUBLISHED').length; }
+  readonly jobForm = this.fb.nonNullable.group({
+    businessId: ['', Validators.required],
+    title: ['', [Validators.required, Validators.maxLength(250)]],
+    description: ['', [Validators.required, Validators.maxLength(10000)]],
+    location: ['', Validators.maxLength(250)],
+    contractType: ['Full-time']
+  });
+  readonly businessForm = this.fb.nonNullable.group({
+    name: ['', [Validators.required, Validators.maxLength(200)]],
+    description: [''], website: [''], industry: [''], address: [''], city: [''], country: ['Tunisia']
+  });
 
-  ngOnInit() { this.load(); }
-  setTab(tab: RecruiterTab) { this.tab = tab; this.message = ''; this.errorMessage = ''; }
-  trackJob(_: number, job: Job) { return job.id; }
-  trackApplication(_: number, application: Application) { return application.id; }
-  statusLabel(status: string) { return status.charAt(0) + status.slice(1).toLowerCase().replace('_', ' '); }
-  statusClass(status: string) { return status === 'PUBLISHED' ? 'success' : status === 'CLOSED' || status === 'EXPIRED' ? 'neutral' : ''; }
-  businessName(id: string) { return this.businesses.find(item => item.id === id)?.name ?? 'Business'; }
-  jobTitle(id: string) { return this.jobs.find(item => item.id === id)?.title ?? `Role ${id.slice(0, 8)}`; }
-  safeWebsite(url: string) { return /^https?:\/\//i.test(url) ? url : `https://${url}`; }
+  constructor(private readonly fb: FormBuilder, private readonly api: RecruitmentApiService, private readonly interviewApi: InterviewApiService,
+              private readonly toast: ApiStatusService, private readonly route: ActivatedRoute, private readonly router: Router) {}
 
-  load() {
+  ngOnInit() {
+    const q = this.route.snapshot.queryParamMap;
+    if (q.get('view') === 'pipeline' || q.get('job') || q.get('app')) this.tab = 'pipeline';
+    this.jobFilter = q.get('job') ?? '';
+    this.load(() => {
+      const appId = q.get('app');
+      if (appId) { const app = this.applications.find(a => a.id === appId); if (app) this.openApplication(app); }
+      if (q.get('new')) this.newJob();
+    });
+  }
+
+  get activeBusinesses() { return this.businesses.filter(b => b.status === 'ACTIVE'); }
+  get visibleJobs() { return [...this.jobs].sort((a, b) => (a.status === 'OPEN' ? 0 : 1) - (b.status === 'OPEN' ? 0 : 1) || b.createdAt.localeCompare(a.createdAt)); }
+  get minDate() { const d = new Date(Date.now() + 3600000); d.setMinutes(0, 0, 0); return d.toISOString().slice(0, 16); }
+  trackById(_: number, x: {id: string}) { return x.id; }
+  inLane(status: ApplicationStatus) { return this.applications.filter(a => a.status === status && (!this.jobFilter || a.jobId === this.jobFilter)); }
+  interviewFor(app: Application) { return this.interviews.filter(i => i.applicationId === app.id).sort((a, b) => b.scheduledAt.localeCompare(a.scheduledAt))[0]; }
+
+  setTab(tab: Tab) { this.tab = tab; this.syncUrl(); }
+  openPipeline(jobId: string) { this.jobFilter = jobId; this.setTab('pipeline'); }
+  syncUrl() {
+    void this.router.navigate([], {relativeTo: this.route, replaceUrl: true,
+      queryParams: {view: this.tab === 'jobs' ? null : this.tab, job: this.tab === 'pipeline' && this.jobFilter ? this.jobFilter : null, app: this.selected?.id ?? null}});
+  }
+
+  load(after?: () => void) {
     this.loading = true;
-    this.errorMessage = '';
-    let finished = 0;
-    const done = () => { finished++; if (finished >= 3) this.loading = false; };
-    this.api.recruiterBusinesses().subscribe({ next: items => { this.businesses = items; if (!this.jobForm.controls.businessId.value && items[0]) this.jobForm.controls.businessId.setValue(items[0].id); done(); }, error: error => { this.errorMessage ||= apiError(error, 'Could not load business profiles.'); done(); } });
-    this.api.recruiterJobs().subscribe({ next: items => { this.jobs = items; done(); }, error: error => { this.errorMessage ||= apiError(error, 'Could not load job offers.'); done(); } });
-    this.api.recruiterApplications().subscribe({ next: items => { this.applications = items; this.applicationStatus = Object.fromEntries(items.map(item => [item.id, item.status])); done(); }, error: error => { this.errorMessage ||= apiError(error, 'Could not load applications.'); done(); } });
+    forkJoin({
+      businesses: this.api.recruiterBusinesses(),
+      jobs: this.api.recruiterJobs(),
+      applications: this.api.recruiterApplications(),
+      interviews: this.interviewApi.recruiter().pipe(catchError(() => of([] as Interview[])))
+    }).subscribe({
+      next: r => {
+        this.businesses = r.businesses; this.jobs = r.jobs; this.applications = r.applications; this.interviews = r.interviews;
+        this.loading = false;
+        after?.();
+      },
+      error: error => { this.error = apiError(error, 'Your workspace could not be loaded.'); this.loading = false; }
+    });
   }
 
-  startNewJob() {
-    if (!this.businesses.length) { this.setTab('businesses'); return; }
+  // ---------------------------------------------------------------- jobs
+  newJob() {
+    if (!this.activeBusinesses.length) { this.setTab('company'); this.toast.show('Add your company before posting a job.', 'error'); return; }
     this.editingJobId = '';
-    this.jobForm.reset({ businessId: this.businesses[0].id, title: '', description: '', location: '', contractType: '', expiresAt: '' });
-    this.showJobEditor = true;
+    this.jobForm.reset({businessId: this.activeBusinesses[0].id, title: '', description: '', location: this.activeBusinesses[0].city ?? '', contractType: 'Full-time'});
+    this.jobEditorOpen = true;
   }
-
   editJob(job: Job) {
     this.editingJobId = job.id;
-    this.jobForm.reset({ businessId: job.businessId, title: job.title, description: job.description, location: job.location, contractType: job.contractType, expiresAt: job.expiresAt ? job.expiresAt.slice(0, 10) : '' });
-    this.showJobEditor = true;
+    this.jobForm.reset({businessId: job.businessId, title: job.title, description: job.description, location: job.location ?? '', contractType: job.contractType || 'Full-time'});
+    this.jobEditorOpen = true;
   }
-
-  closeJobEditor() { this.showJobEditor = false; this.editingJobId = ''; }
+  closeJobEditor() { this.jobEditorOpen = false; this.editingJobId = ''; }
 
   saveJob() {
-    if (this.jobForm.invalid || this.busyId) { this.jobForm.markAllAsTouched(); return; }
-    const value = this.jobForm.getRawValue();
-    const payload: JobRequest = { businessId: value.businessId, title: value.title.trim(), description: value.description.trim(), location: value.location.trim(), contractType: value.contractType.trim(), ...(value.expiresAt ? { expiresAt: new Date(`${value.expiresAt}T23:59:59`).toISOString() } : {}) };
+    if (this.jobForm.invalid || this.busy) { this.jobForm.markAllAsTouched(); return; }
+    const v = this.jobForm.getRawValue();
+    const payload: JobRequest = {businessId: v.businessId, title: v.title.trim(), description: v.description.trim(), location: v.location.trim(), contractType: v.contractType};
     const id = this.editingJobId;
-    this.busyId = 'job';
-    const request = id ? this.api.updateJob(id, payload) : this.api.createJob(payload);
-    request.subscribe({ next: () => { this.busyId = ''; this.closeJobEditor(); this.flash(id ? 'Role details updated.' : 'Draft role created. Review it, then publish when ready.'); this.load(); }, error: error => { this.busyId = ''; this.errorMessage = apiError(error, 'Could not save the role.'); } });
+    this.busy = 'job';
+    (id ? this.api.updateJob(id, payload) : this.api.createJob(payload)).subscribe({
+      next: job => {
+        this.busy = '';
+        this.closeJobEditor();
+        this.toast.show(id ? 'Changes saved.' : `${job.title} is live on the job board.`);
+        this.load();
+      },
+      error: error => { this.busy = ''; this.error = apiError(error, 'The role could not be saved.'); }
+    });
   }
 
-  publish(job: Job) {
-    if (this.busyId) return;
-    this.busyId = job.id;
-    this.api.publishJob(job.id).subscribe({ next: () => { this.busyId = ''; this.flash(`${job.title} is now published.`); this.load(); }, error: error => { this.busyId = ''; this.errorMessage = apiError(error, 'Could not publish this role.'); } });
-  }
-
-  changeJobState(job: Job, action: 'close' | 'reopen') {
-    if (this.busyId) return;
-    this.busyId = job.id;
-    const request = action === 'close' ? this.api.closeJob(job.id) : this.api.reopenJob(job.id);
-    request.subscribe({ next: () => { this.busyId = ''; this.flash(action === 'close' ? 'Role closed. It is no longer shown in public search.' : 'Role reopened and ready for applications.'); this.load(); }, error: error => { this.busyId = ''; this.errorMessage = apiError(error, 'Could not update this role.'); } });
+  setJobState(job: Job, action: 'close' | 'reopen') {
+    this.busy = job.id;
+    (action === 'close' ? this.api.closeJob(job.id) : this.api.reopenJob(job.id)).subscribe({
+      next: updated => { this.busy = ''; Object.assign(job, updated ?? {status: action === 'close' ? 'CLOSED' : 'OPEN'});
+        this.toast.show(action === 'close' ? `${job.title} is closed to new applications.` : `${job.title} is open again.`); },
+      error: error => { this.busy = ''; this.error = apiError(error, 'The role could not be updated.'); }
+    });
   }
 
   removeJob(job: Job) {
-    if (this.busyId || !confirm(`Delete the draft “${job.title}”? This cannot be undone.`)) return;
-    this.busyId = job.id;
-    this.api.deleteJob(job.id).subscribe({ next: () => { this.busyId = ''; this.flash('Draft role deleted.'); this.load(); }, error: error => { this.busyId = ''; this.errorMessage = apiError(error, 'Could not delete this role.'); } });
+    const count = job.applicationCount ?? 0;
+    const warning = count ? ` Its ${count} application(s) are kept and marked as removed for the candidates.` : '';
+    if (!confirm(`Delete "${job.title}"? It disappears from the job board.${warning}`)) return;
+    this.busy = job.id;
+    this.api.deleteJob(job.id).subscribe({
+      next: () => { this.busy = ''; this.toast.show(`${job.title} was deleted.`); this.load(); },
+      error: error => { this.busy = ''; this.error = apiError(error, 'The role could not be deleted.'); }
+    });
   }
 
-  createBusiness() {
-    if (this.businessForm.invalid || this.busyId) { this.businessForm.markAllAsTouched(); return; }
-    this.busyId = 'business';
-    const value = this.businessForm.getRawValue();
-    this.api.createRecruiterBusiness({ ...value, name: value.name.trim() }).subscribe({ next: business => { this.busyId = ''; this.businessForm.reset(); this.jobForm.controls.businessId.setValue(business.id); this.flash('Business profile created.'); this.load(); }, error: error => { this.busyId = ''; this.errorMessage = apiError(error, 'Could not create the business profile.'); } });
+  // ---------------------------------------------------------------- applications
+  openApplication(app: Application) {
+    this.selected = app;
+    this.booking = {when: '', duration: 45, link: '', notes: ''};
+    this.syncUrl();
+  }
+  closeApplication() { this.selected = null; this.syncUrl(); }
+
+  move(app: Application, status: ApplicationStatus) {
+    if (status === app.status) return;
+    this.busy = app.id;
+    this.api.updateApplication(app.id, status).subscribe({
+      next: updated => { Object.assign(app, updated); this.busy = ''; this.toast.show(`${app.candidateName || 'Candidate'} moved to ${LANES.find(l => l.status === status)?.label}. They have been notified.`); },
+      error: error => { this.busy = ''; this.toast.show(apiError(error, 'The stage could not be changed.'), 'error'); }
+    });
   }
 
-  saveApplicationStatus(application: Application) {
-    const status = this.applicationStatus[application.id];
-    if (!status || status === application.status || this.busyId) return;
-    this.busyId = application.id;
-    this.api.updateApplication(application.id, status).subscribe({ next: updated => { Object.assign(application, updated); this.applicationStatus[application.id] = updated.status; this.busyId = ''; this.flash('Application stage updated.'); }, error: error => { this.busyId = ''; this.errorMessage = apiError(error, 'Could not update the application.'); this.applicationStatus[application.id] = application.status; } });
+  book(app: Application) {
+    if (!this.booking.when || !this.booking.link) return;
+    this.busy = 'book';
+    this.interviewApi.create({
+      applicationId: app.id, scheduledAt: new Date(this.booking.when).toISOString(), externalMeetingUrl: this.booking.link.trim(),
+      durationMinutes: this.booking.duration, notes: this.booking.notes.trim() || undefined
+    }).subscribe({
+      next: interview => {
+        this.interviews = [...this.interviews, interview];
+        this.busy = '';
+        this.toast.show(`Interview booked. ${app.candidateName || 'The candidate'} has been notified.`);
+        if (app.status === 'PENDING' || app.status === 'REVIEWING') this.move(app, 'INTERVIEW');
+      },
+      error: error => { this.busy = ''; this.toast.show(apiError(error, 'The interview could not be booked.'), 'error'); }
+    });
   }
 
-  private flash(message: string) { this.message = message; this.errorMessage = ''; window.setTimeout(() => { if (this.message === message) this.message = ''; }, 5000); }
+  // ---------------------------------------------------------------- company
+  newBusiness() { this.businessEditing = 'new'; this.businessForm.reset({name: '', description: '', website: '', industry: '', address: '', city: '', country: 'Tunisia'}); }
+  editBusiness(b: Business) {
+    this.businessEditing = b.id;
+    this.businessForm.reset({name: b.name, description: b.description ?? '', website: b.website ?? '', industry: b.industry ?? '', address: b.address ?? '', city: b.city ?? '', country: b.country ?? ''});
+  }
+  saveBusiness() {
+    if (this.businessForm.invalid || this.busy) { this.businessForm.markAllAsTouched(); return; }
+    const v = this.businessForm.getRawValue();
+    const payload = {...v, name: v.name.trim()};
+    const editing = this.businessEditing && this.businessEditing !== 'new' ? this.businessEditing : '';
+    this.busy = 'business';
+    (editing ? this.api.updateRecruiterBusiness(editing, payload) : this.api.createRecruiterBusiness(payload)).subscribe({
+      next: () => { this.busy = ''; this.businessEditing = ''; this.toast.show(editing ? 'Company saved.' : 'Company added. You can post jobs now.'); this.load(); },
+      error: error => { this.busy = ''; this.error = apiError(error, 'The company could not be saved.'); }
+    });
+  }
 }

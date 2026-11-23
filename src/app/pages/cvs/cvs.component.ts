@@ -1,100 +1,177 @@
-import { CommonModule } from '@angular/common';
-import { Component, OnInit } from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
-import { apiError } from '../../core/api-error';
-import { CandidateCv, CvAnalysis, JobRecommendation } from '../../models/api.models';
-import { CvApiService } from '../../services/cv-api.service';
+import {CommonModule} from '@angular/common';
+import {Component, OnInit} from '@angular/core';
+import {FormsModule} from '@angular/forms';
+import {ActivatedRoute, RouterLink} from '@angular/router';
+import {apiError} from '../../core/api-error';
+import {ApiStatusService} from '../../core/api-status.service';
+import {CandidateCv, CvAnalysis, JobRecommendation} from '../../models/api.models';
+import {CvApiService} from '../../services/cv-api.service';
+import {IconComponent} from '../../shared/icon.component';
+import {dateOnly, saveBlob} from '../../shared/labels';
 
 @Component({
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, IconComponent],
   template: `
-    <div class="page-intro"><span class="page-kicker">CV STUDIO</span><h1>Your experience, ready to go.</h1><p>Keep your CVs in one private place. Review a document before applying, or run an ATS check against a role you’re interested in.</p></div>
-    <section class="cv-hero panel"><div><span class="eyebrow">YOUR DOCUMENTS</span><h2>{{cvs.length}} {{cvs.length===1?'CV':'CVs'}} in your library</h2><p>PDF, DOC and DOCX files up to 10 MB. Only you can access your uploaded documents.</p></div><label class="upload" [class.upload-disabled]="uploading">{{uploading?'Uploading…':'＋ Upload a CV'}}<input type="file" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" (change)="upload($event)" [disabled]="uploading"></label></section>
+    <div class="page">
+      <div class="page-head">
+        <div><h1>CVs</h1><p>Keep your CVs here, check how well one reads against a role, and see jobs that match your skills. Only you and the recruiters you apply to can see them.</p></div>
+        <a class="btn btn-primary" *ngIf="returnUrl && cvs.length" [routerLink]="returnUrl"><sr-icon name="back" />Back to the job</a>
+      </div>
 
-    <div class="auth-message error" role="alert" *ngIf="error">{{error}}</div>
-    <div class="auth-message success" role="status" *ngIf="message">{{message}}</div>
-    <section class="panel ats-context"><label for="target-role">Optional target role description</label><textarea id="target-role" [(ngModel)]="jobDescription" rows="3" placeholder="Paste a role description to compare relevant terms"></textarea><small>The local ATS check compares your document structure and skills with this description. Leave blank for a general review.</small></section>
-    <div class="state" *ngIf="loading"><span class="loading-dots" aria-hidden="true"></span>Loading your private documents…</div>
-    <div class="empty-state" *ngIf="!loading && !cvs.length"><div class="empty-illustration" aria-hidden="true">▤</div><h3>Start with your latest CV</h3><p>Upload a PDF or Word document. You can keep multiple versions and choose which one to use when applying.</p><label class="upload">Upload your first CV<input type="file" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" (change)="upload($event)" [disabled]="uploading"></label></div>
+      <div class="alert error" role="alert" *ngIf="error"><p>{{ error }}</p><button class="btn btn-sm" type="button" (click)="error = ''">Dismiss</button></div>
 
-    <div class="cv-grid" *ngIf="!loading && cvs.length">
-      <article class="cv-card" *ngFor="let cv of cvs; trackBy: trackCv">
-        <div class="cv-card-head"><span class="cv-file-icon" aria-hidden="true">{{fileType(cv.originalFilename)}}</span><span class="pill success">{{cv.status}}</span></div>
-        <h3>{{cv.originalFilename}}</h3><p class="cv-file-meta">{{cv.contentType || fileType(cv.originalFilename)}} <span>·</span> {{cv.sizeBytes / 1024 | number:'1.0-0'}} KB</p>
-        <small>Added {{cv.uploadedAt | date:'mediumDate'}}</small>
-        <div class="cv-card-actions"><button class="secondary" type="button" (click)="download(cv)" [disabled]="busyId===cv.id">{{busyId===cv.id?'Preparing…':'Download'}}</button><button class="primary" type="button" (click)="scan(cv)" [disabled]="busyId===cv.id">{{busyId===cv.id?'Checking…':'Run ATS check'}}</button><button class="icon-button danger" type="button" [attr.aria-label]="'Delete '+cv.originalFilename" title="Delete CV" (click)="remove(cv)" [disabled]="busyId===cv.id">⌫</button></div>
-        <section class="analysis" *ngIf="analysis?.cvId===cv.id" aria-live="polite">
-          <div class="analysis-title"><div><span class="eyebrow">DOCUMENT CHECK</span><h4>ATS readiness</h4></div><div class="score"><strong>{{analysis?.score | number:'1.0-0'}}</strong><small>out of 100</small></div></div>
-          <p class="analysis-disclaimer">A local structure and skills check. It is a guide, not a hiring decision.</p>
-          <div *ngIf="analysis?.matchedKeywords?.length"><h4>Matching terms</h4><div class="tags"><span class="pill success" *ngFor="let term of analysis?.matchedKeywords">{{term}}</span></div></div>
-          <div *ngIf="analysis?.missingKeywords?.length"><h4>Terms to consider</h4><div class="tags"><span class="pill warning" *ngFor="let term of analysis?.missingKeywords">{{term}}</span></div></div>
-          <div *ngIf="analysis?.skills?.length"><h4>Skills detected</h4><div class="tags"><span class="pill neutral" *ngFor="let skill of analysis?.skills">{{skill}}</span></div></div>
-          <div *ngIf="analysis?.suggestions?.length"><h4>Suggestions</h4><ul class="suggestion-list"><li *ngFor="let suggestion of analysis?.suggestions">{{suggestion}}</li></ul></div>
+      <div class="grid two" style="align-items:start">
+        <section class="sheet" aria-labelledby="docs-title">
+          <div class="sheet-head"><div><h2 id="docs-title">Your documents</h2><p>PDF, DOC or DOCX, up to 10 MB.</p></div></div>
+          <div class="sheet-body stack">
+            <label class="dropzone" [class.over]="dragging" (dragover)="$event.preventDefault(); dragging = true" (dragleave)="dragging = false" (drop)="drop($event)">
+              <input type="file" accept=".pdf,.doc,.docx" (change)="pick($event)" [disabled]="uploading">
+              <sr-icon name="upload" />
+              <strong>{{ uploading ? 'Uploading…' : 'Drop a CV here or choose a file' }}</strong>
+              <small>Your file is stored privately.</small>
+            </label>
+
+            <div class="skeleton block" *ngIf="loading"></div>
+            <div class="list" *ngIf="!loading && cvs.length" style="border:1px solid var(--line);border-radius:var(--r-md)">
+              <div class="item" *ngFor="let cv of cvs; trackBy: track" [class.selected]="cv.id === checkedCvId">
+                <span class="tag" style="font-weight:700">{{ fileType(cv.originalFilename) }}</span>
+                <div class="item-main"><h3 style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ cv.originalFilename }}</h3>
+                  <small>{{ size(cv.sizeBytes) }} · added {{ dateOnly(cv.uploadedAt) }}</small></div>
+                <div class="row" style="flex-wrap:nowrap">
+                  <button class="btn btn-sm" type="button" (click)="selectedCvId = cv.id; check()" [disabled]="busy === cv.id">Check</button>
+                  <button class="btn btn-quiet btn-sm icon-btn" type="button" (click)="download(cv)" [disabled]="busy === cv.id" title="Download"><sr-icon name="download" /><span class="sr-only">Download {{ cv.originalFilename }}</span></button>
+                  <button class="btn btn-quiet btn-sm icon-btn" type="button" (click)="remove(cv)" [disabled]="busy === cv.id" title="Delete"><sr-icon name="trash" /><span class="sr-only">Delete {{ cv.originalFilename }}</span></button>
+                </div>
+              </div>
+            </div>
+            <p class="muted" *ngIf="!loading && !cvs.length">No CV yet. Upload one to start applying.</p>
+          </div>
         </section>
-      </article>
-    </div>
 
-    <section class="recommendation-section" *ngIf="recommendations.length">
-      <div class="section-heading"><div><span class="eyebrow">BASED ON YOUR PROFILE</span><h2>Roles to explore</h2><p>Suggestions are generated from your CV and available opportunity data.</p></div><a class="button secondary" routerLink="/jobs">Browse all roles</a></div>
-      <div class="recommendation-grid"><article class="recommendation-card" *ngFor="let item of recommendations"><div class="recommendation-top"><span class="job-company-mark" aria-hidden="true">{{item.title.slice(0,1).toUpperCase()}}</span><span class="match-score">{{item.score | number:'1.0-0'}}% match</span></div><h3>{{item.title}}</h3><p class="muted">{{item.location || 'Location not specified'}}</p><small>{{item.reason}}</small><a class="text-link" [routerLink]="['/jobs', item.jobId]">View this role <span aria-hidden="true">→</span></a></article></div>
-    </section>
+        <section class="sheet" aria-labelledby="check-title">
+          <div class="sheet-head"><div><h2 id="check-title">CV check</h2><p>See which skills a recruiter's screening will pick up, and what is missing.</p></div></div>
+          <div class="sheet-body stack">
+            <label class="field" *ngIf="cvs.length > 1"><span>CV</span>
+              <select [(ngModel)]="selectedCvId"><option *ngFor="let cv of cvs" [value]="cv.id">{{ cv.originalFilename }}</option></select></label>
+            <label class="field"><span>Job description <span class="hint">optional</span></span>
+              <textarea [(ngModel)]="jobDescription" rows="5" style="font-family:var(--serif)" placeholder="Paste the job post you are targeting to compare your CV with it."></textarea></label>
+            <button class="btn btn-primary" type="button" (click)="check()" [disabled]="!cvs.length || busy === 'check'" style="justify-self:start">
+              <sr-icon name="spark" />{{ busy === 'check' ? 'Checking…' : 'Check my CV' }}</button>
+
+            <div class="stack" *ngIf="analysis as a" aria-live="polite" style="gap:18px;padding-top:6px;border-top:1px solid var(--line)">
+              <div class="fit">
+                <div class="row" style="align-items:baseline;gap:10px"><span class="fit-score">{{ a.score | number:'1.0-0' }}<small>/100</small></span>
+                  <strong>{{ verdict(a.score) }}</strong></div>
+                <div class="fit-bar"><b [style.width.%]="a.score"></b></div>
+              </div>
+              <div class="stack tight" *ngIf="a.skills.length"><span class="label">Skills found in your CV</span><div class="tags"><span class="tag" *ngFor="let s of a.skills">{{ s }}</span></div></div>
+              <div class="stack tight" *ngIf="a.matchedKeywords.length"><span class="label">Matches the job description</span>
+                <div class="tags"><span class="tag" style="border-color:#bcd9bf;background:var(--ok-soft);color:var(--ok)" *ngFor="let s of a.matchedKeywords">{{ s }}</span></div></div>
+              <div class="stack tight" *ngIf="a.missingKeywords.length"><span class="label">Asked for but missing</span>
+                <div class="tags"><span class="tag" style="border-color:#ecd49a;background:var(--saffron-soft);color:var(--saffron-ink)" *ngFor="let s of a.missingKeywords">{{ s }}</span></div></div>
+              <div class="stack tight" *ngIf="a.suggestions.length"><span class="label">How to improve it</span>
+                <ul class="prose" style="margin:0;padding-left:20px;font-size:.98rem"><li *ngFor="let s of a.suggestions">{{ s }}</li></ul></div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <section class="sheet" aria-labelledby="matches-title">
+        <div class="sheet-head"><div><h2 id="matches-title">Jobs that match your CV</h2><p>Based on the skills in your latest CV check.</p></div></div>
+        <div class="list" *ngIf="recommendations.length; else noMatches">
+          <a class="item" *ngFor="let r of recommendations" [routerLink]="['/jobs', r.jobId]">
+            <div class="item-main"><h3>{{ r.title }}</h3><small>{{ r.location || 'Location not set' }} · {{ r.reason }}</small></div>
+            <div style="width:120px" class="fit"><div class="fit-bar"><b [style.width.%]="r.score"></b></div><small style="text-align:right"><strong>{{ r.score | number:'1.0-0' }}%</strong> match</small></div>
+          </a>
+        </div>
+        <ng-template #noMatches><div class="sheet-body"><p class="muted">{{ cvs.length ? 'Run a CV check to see matching jobs.' : 'Upload a CV and run a check to see matching jobs.' }}</p></div></ng-template>
+      </section>
+    </div>
   `
 })
 export class CvsComponent implements OnInit {
+  readonly dateOnly = dateOnly;
   cvs: CandidateCv[] = [];
   analysis: CvAnalysis | null = null;
   recommendations: JobRecommendation[] = [];
+  selectedCvId = '';
+  checkedCvId = '';
   jobDescription = '';
   loading = true;
   uploading = false;
-  busyId = '';
-  message = '';
+  dragging = false;
+  busy = '';
   error = '';
+  returnUrl = '';
 
-  constructor(private readonly api: CvApiService) {}
-  ngOnInit() { this.load(); this.loadRecommendations(); }
-  trackCv(_: number, cv: CandidateCv) { return cv.id; }
+  constructor(private readonly api: CvApiService, private readonly toast: ApiStatusService, private readonly route: ActivatedRoute) {}
+
+  ngOnInit() {
+    const back = this.route.snapshot.queryParamMap.get('returnUrl');
+    this.returnUrl = back?.startsWith('/') ? back : '';
+    this.load();
+    this.loadRecommendations();
+  }
+
+  track(_: number, cv: CandidateCv) { return cv.id; }
   fileType(name: string) { return name.split('.').pop()?.toUpperCase() || 'CV'; }
+  size(bytes: number) { return bytes > 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`; }
+  verdict(score: number) { return score >= 75 ? 'Strong match' : score >= 50 ? 'Good start' : 'Needs work'; }
 
   load() {
     this.loading = true;
-    this.api.list().subscribe({ next: values => { this.cvs = values.filter(cv => cv.status === 'ACTIVE'); this.loading = false; }, error: error => { this.error = apiError(error, 'Your documents could not be loaded.'); this.loading = false; } });
+    this.api.list().subscribe({
+      next: values => { this.cvs = values.filter(cv => cv.status === 'ACTIVE'); this.selectedCvId ||= this.cvs[0]?.id ?? ''; this.loading = false; },
+      error: error => { this.error = apiError(error, 'Your CVs could not be loaded.'); this.loading = false; }
+    });
   }
 
-  upload(event: Event) {
-    const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
-    if (!file) return;
-    this.clearFeedback();
-    const allowed = /\.(pdf|doc|docx)$/i.test(file.name);
-    if (!allowed) { this.error = 'Choose a PDF, DOC or DOCX file.'; input.value = ''; return; }
-    if (file.size > 10 * 1024 * 1024) { this.error = 'Your CV must be 10 MB or smaller.'; input.value = ''; return; }
+  loadRecommendations() { this.api.recommendations().subscribe({next: values => this.recommendations = values, error: () => this.recommendations = []}); }
+
+  pick(event: Event) { const input = event.target as HTMLInputElement; const file = input.files?.[0]; if (file) this.upload(file); input.value = ''; }
+  drop(event: DragEvent) { event.preventDefault(); this.dragging = false; const file = event.dataTransfer?.files?.[0]; if (file) this.upload(file); }
+
+  upload(file: File) {
+    this.error = '';
+    if (!/\.(pdf|doc|docx)$/i.test(file.name)) { this.error = 'Choose a PDF, DOC or DOCX file.'; return; }
+    if (file.size > 10 * 1024 * 1024) { this.error = 'The file is larger than 10 MB. Export a lighter version of your CV.'; return; }
     this.uploading = true;
-    this.api.upload(file).subscribe({ next: () => { this.uploading = false; this.message = 'CV uploaded securely. It is ready to use with applications.'; this.load(); input.value = ''; }, error: error => { this.error = apiError(error, 'CV upload failed.'); this.uploading = false; input.value = ''; } });
+    this.api.upload(file).subscribe({
+      next: cv => { this.uploading = false; this.selectedCvId = cv.id; this.toast.show(this.returnUrl ? 'CV uploaded. You can go back and apply.' : 'CV uploaded.'); this.load(); },
+      error: error => { this.uploading = false; this.error = apiError(error, 'The CV could not be uploaded.'); }
+    });
   }
 
-  scan(cv: CandidateCv) {
-    this.clearFeedback();
-    this.busyId = cv.id;
-    this.api.scan(cv.id, this.jobDescription.trim()).subscribe({ next: result => { this.analysis = result; this.busyId = ''; }, error: error => { this.error = apiError(error, 'The CV check could not be completed.'); this.busyId = ''; } });
+  check() {
+    const id = this.selectedCvId || this.cvs[0]?.id;
+    if (!id) return;
+    this.busy = 'check'; this.error = '';
+    this.api.scan(id, this.jobDescription.trim()).subscribe({
+      next: result => { this.analysis = result; this.checkedCvId = id; this.busy = ''; this.loadRecommendations(); },
+      error: error => { this.busy = ''; this.error = apiError(error, 'The CV check could not run.'); }
+    });
   }
-
-  loadRecommendations() { this.api.recommendations().subscribe({ next: values => this.recommendations = values, error: () => this.recommendations = [] }); }
 
   download(cv: CandidateCv) {
-    this.clearFeedback();
-    this.busyId = cv.id;
-    this.api.download(cv.id).subscribe({ next: file => { const url = URL.createObjectURL(file); const anchor = document.createElement('a'); anchor.href = url; anchor.download = cv.originalFilename; anchor.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000); this.busyId = ''; }, error: error => { this.error = apiError(error, 'Your CV could not be downloaded.'); this.busyId = ''; } });
+    this.busy = cv.id;
+    this.api.download(cv.id).subscribe({
+      next: file => { saveBlob(file, cv.originalFilename); this.busy = ''; },
+      error: error => { this.busy = ''; this.error = apiError(error, 'The CV could not be downloaded.'); }
+    });
   }
 
   remove(cv: CandidateCv) {
-    if (this.busyId || !confirm(`Delete “${cv.originalFilename}”? Its stored document will also be removed.`)) return;
-    this.clearFeedback();
-    this.busyId = cv.id;
-    this.api.delete(cv.id).subscribe({ next: () => { this.cvs = this.cvs.filter(item => item.id !== cv.id); if (this.analysis?.cvId === cv.id) this.analysis = null; this.busyId = ''; this.message = 'CV deleted.'; }, error: error => { this.error = apiError(error, 'The CV could not be deleted.'); this.busyId = ''; } });
+    if (!confirm(`Delete "${cv.originalFilename}"? Applications you already sent keep a reference to it.`)) return;
+    this.busy = cv.id;
+    this.api.delete(cv.id).subscribe({
+      next: () => {
+        this.cvs = this.cvs.filter(item => item.id !== cv.id);
+        if (this.analysis?.cvId === cv.id) this.analysis = null;
+        if (this.selectedCvId === cv.id) this.selectedCvId = this.cvs[0]?.id ?? '';
+        this.busy = ''; this.toast.show('CV deleted.');
+      },
+      error: error => { this.busy = ''; this.error = apiError(error, 'The CV could not be deleted.'); }
+    });
   }
-
-  private clearFeedback() { this.error = ''; this.message = ''; }
 }

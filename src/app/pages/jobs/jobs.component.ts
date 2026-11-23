@@ -1,177 +1,147 @@
-import { CommonModule, DatePipe } from '@angular/common';
-import { Component, OnInit } from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { apiError } from '../../core/api-error';
-import { AuthService } from '../../core/auth.service';
-import { CandidateCv, Job } from '../../models/api.models';
-import { CvApiService } from '../../services/cv-api.service';
-import { RecruitmentApiService } from '../../services/recruitment-api.service';
+import {CommonModule} from '@angular/common';
+import {Component, OnInit} from '@angular/core';
+import {FormsModule} from '@angular/forms';
+import {ActivatedRoute, Router, RouterLink} from '@angular/router';
+import {apiError} from '../../core/api-error';
+import {AuthService} from '../../core/auth.service';
+import {Job} from '../../models/api.models';
+import {RecruitmentApiService} from '../../services/recruitment-api.service';
+import {IconComponent} from '../../shared/icon.component';
+import {CONTRACT_TYPES, ago, initials} from '../../shared/labels';
 
 @Component({
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, DatePipe],
+  imports: [CommonModule, FormsModule, RouterLink, IconComponent],
   template: `
-    <div class="public-shell">
-      <a class="skip-link" href="#opportunities">Skip to job results</a>
-      <header class="public-header" *ngIf="!auth.authenticated()">
-        <a class="brand" routerLink="/jobs" aria-label="SmartRecruit home">
-          <i class="brand-mark">SR</i><span class="brand-copy"><span class="brand-name">SmartRecruit</span><small class="brand-caption">Find work that fits</small></span>
-        </a>
-        <nav class="public-nav" aria-label="Main navigation">
-          <a routerLink="/jobs">Explore roles</a>
-          <a class="button secondary" *ngIf="!auth.authenticated()" routerLink="/login">Sign in</a>
-          <a class="button primary" *ngIf="!auth.authenticated()" routerLink="/login" [queryParams]="{mode:'signup'}">Create account</a>
-          <a class="button primary" *ngIf="auth.authenticated()" routerLink="/dashboard">My workspace</a>
-        </nav>
-      </header>
+    <section class="board-hero" [style.padding-top]="auth.authenticated() ? '8px' : null"
+             [style.border-bottom]="auth.authenticated() ? '0' : null">
+      <div class="board-hero-inner">
+        <h1 *ngIf="!auth.authenticated()">Find work that fits how you want to grow.</h1>
+        <div class="page-head" *ngIf="auth.authenticated()" style="align-items:center">
+          <div><h1>Find jobs</h1><p>Open roles from companies hiring on SmartRecruit.</p></div>
+        </div>
+        <p class="lede" *ngIf="!auth.authenticated()">Open roles from hiring teams across Tunisia. Browse freely, then apply with your CV in a couple of clicks.</p>
+        <form class="searchbar" role="search" (ngSubmit)="search()">
+          <label><span>Role, skill or company</span>
+            <input name="q" [(ngModel)]="q" placeholder="e.g. Java developer" autocomplete="off"></label>
+          <label><span>Location</span>
+            <input name="location" [(ngModel)]="location" placeholder="Tunis, Sfax, Remote…" autocomplete="off"></label>
+          <label><span>Contract</span>
+            <select name="contractType" [(ngModel)]="contractType" (ngModelChange)="search()">
+              <option value="">Any contract</option>
+              <option *ngFor="let type of contractTypes" [value]="type">{{ type }}</option>
+            </select></label>
+          <button class="btn btn-primary btn-lg" type="submit"><sr-icon name="search" />Search</button>
+        </form>
+        <div class="quick" role="group" aria-label="Filter by contract">
+          <button type="button" *ngFor="let type of contractTypes" [attr.aria-pressed]="contractType === type"
+                  (click)="contractType = contractType === type ? '' : type; search()">{{ type }}</button>
+        </div>
+      </div>
+    </section>
 
-      <main class="public-main">
-        <section class="public-hero">
-          <div class="public-hero-inner">
-            <div class="hero-copy">
-              <span class="hero-eyebrow">Make your next move</span>
-              <h1>Good work starts with <span>the right fit.</span></h1>
-              <p class="hero-lead">Explore opportunities from hiring teams and find a role that matches the way you want to grow.</p>
-              <div class="hero-trust"><span><i></i>Browse without an account</span><span><i></i>Apply with your CV</span></div>
+    <section class="board" id="results" aria-live="polite">
+      <div class="row between">
+        <p class="muted" *ngIf="!loading && !errorMessage">
+          {{ totalElements === 1 ? '1 open role' : totalElements + ' open roles' }}{{ hasFilters ? ' match your search' : '' }}
+        </p>
+        <button class="btn btn-quiet btn-sm" type="button" *ngIf="hasFilters" (click)="reset()"><sr-icon name="x" />Clear search</button>
+      </div>
+
+      <div class="alert notice" *ngIf="!auth.authenticated()">
+        <p>Browsing as a guest. <a routerLink="/login" [queryParams]="{mode: 'signup'}">Create a free account</a> to apply and follow your applications.</p>
+      </div>
+
+      <div class="alert error" role="alert" *ngIf="errorMessage">
+        <p>{{ errorMessage }}</p><button class="btn btn-sm" type="button" (click)="load()">Try again</button>
+      </div>
+
+      <div class="job-list" *ngIf="loading">
+        <div class="job" *ngFor="let s of [1,2,3,4]"><div class="skeleton" style="width:48px;height:48px"></div>
+          <div class="stack tight"><div class="skeleton line" style="width:40%"></div><div class="skeleton line" style="width:70%"></div></div><span></span></div>
+      </div>
+
+      <div class="job-list" *ngIf="!loading && jobs.length">
+        <a class="job" *ngFor="let job of jobs; trackBy: trackJob" [routerLink]="['/jobs', job.id]">
+          <span class="logo" aria-hidden="true">{{ initials(job.businessName || job.title) }}</span>
+          <div style="min-width:0">
+            <h3>{{ job.title }}</h3>
+            <div class="meta" style="margin-top:4px">
+              <span *ngIf="job.businessName"><sr-icon name="building" />{{ job.businessName }}</span>
+              <span *ngIf="job.location"><sr-icon name="pin" />{{ job.location }}</span>
+              <span *ngIf="job.contractType"><sr-icon name="briefcase" />{{ job.contractType }}</span>
             </div>
-            <form class="search-panel" (ngSubmit)="search()" aria-label="Search jobs">
-              <div class="search-grid">
-                <div class="search-control"><label for="job-keywords">Role or keyword</label><input id="job-keywords" name="q" [(ngModel)]="q" placeholder="e.g. Product designer" autocomplete="off"></div>
-                <div class="search-control"><label for="job-location">Location</label><input id="job-location" name="location" [(ngModel)]="location" placeholder="City or remote"></div>
-                <div class="search-control"><label for="job-contract">Employment type</label><select id="job-contract" name="contractType" [(ngModel)]="contractType"><option value="">Any type</option><option *ngFor="let type of contractTypes" [value]="type">{{type}}</option></select></div>
-                <button class="primary search-submit" type="submit"><span aria-hidden="true">⌕</span> Search roles</button>
-              </div>
-            </form>
+            <p class="excerpt">{{ job.description }}</p>
           </div>
-        </section>
-
-        <section class="public-content" id="opportunities">
-          <div class="browse-heading">
-            <div><span class="eyebrow">OPEN OPPORTUNITIES</span><h2>Roles worth a closer look</h2><p>Use the filters to narrow your search.</p></div>
-            <div class="result-tools"><span class="result-count" *ngIf="!loading && !errorMessage">{{totalElements}} {{totalElements === 1 ? 'role' : 'roles'}}</span><button class="link-button" type="button" *ngIf="hasFilters" (click)="reset()">Clear filters</button></div>
+          <div class="stack tight" style="justify-items:end">
+            <span class="status ok" *ngIf="applied.has(job.id)">Applied</span>
+            <small>{{ ago(job.createdAt) }}</small>
           </div>
+        </a>
+      </div>
 
-          <div class="auth-message info" role="status" *ngIf="applyPrompt">You’re signed in. Select your CV below to complete your application.</div>
-          <div class="alert-error" role="alert" *ngIf="errorMessage"><div><strong>We couldn’t load opportunities.</strong><p>{{errorMessage}}</p></div><button class="secondary" type="button" (click)="load()">Try again</button></div>
+      <div class="sheet empty" *ngIf="!loading && !errorMessage && !jobs.length">
+        <span class="empty-mark"><sr-icon name="search" /></span>
+        <h3>{{ hasFilters ? 'No roles match this search' : 'No open roles right now' }}</h3>
+        <p>{{ hasFilters ? 'Try a broader keyword, another city, or any contract type.' : 'New roles are posted every week. Check back soon.' }}</p>
+        <button class="btn" type="button" *ngIf="hasFilters" (click)="reset()">Clear search</button>
+      </div>
 
-          <div class="jobs-grid" *ngIf="loading" aria-label="Loading opportunities" aria-live="polite">
-            <article class="job-card job-skeleton" *ngFor="let n of skeletons"><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line title"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-block"></span><span class="skeleton skeleton-line short"></span></article>
-          </div>
-
-          <div class="empty-state" *ngIf="!loading && !errorMessage && !jobs.length">
-            <div class="empty-illustration" aria-hidden="true">⌕</div>
-            <h3>No roles match those filters</h3>
-            <p>Try a different title or location, or clear your filters to see all current opportunities.</p>
-            <button class="secondary" type="button" (click)="reset()" *ngIf="hasFilters">Clear filters</button>
-          </div>
-
-          <div class="jobs-grid" *ngIf="!loading && jobs.length">
-            <article class="job-card" *ngFor="let job of jobs; trackBy: trackJob">
-              <div class="job-card-top"><span class="job-company-mark" aria-hidden="true">{{companyInitial(job.businessName || job.title)}}</span><span class="pill neutral">{{job.contractType || 'Opportunity'}}</span></div>
-              <h3 class="job-card-title"><a [routerLink]="['/jobs', job.id]">{{job.title}}</a></h3>
-              <p class="job-card-company" *ngIf="job.businessName">{{job.businessName}}<span *ngIf="job.businessIndustry"> · {{job.businessIndustry}}</span></p>
-              <div class="job-card-meta"><span aria-hidden="true">⌖</span><span>{{job.location || 'Location not specified'}}</span><span *ngIf="job.publishedAt">· {{job.publishedAt | date:'mediumDate'}}</span></div>
-              <p class="job-card-description" [class.expanded]="expandedJobIds.has(job.id)">{{job.description}}</p>
-              <a class="link-button job-details-toggle" [routerLink]="['/jobs', job.id]">View role details →</a>
-              <div class="job-card-footer">
-                <span class="job-posted">{{job.publishedAt ? ('Posted ' + (job.publishedAt | date:'mediumDate')) : 'Published opportunity'}}</span>
-                <ng-container *ngIf="auth.hasRole('CANDIDATE'); else otherAudience">
-                  <span class="pill success" *ngIf="hasApplied(job.id)">Applied</span>
-                  <div class="job-apply-controls" *ngIf="!hasApplied(job.id)">
-                    <select *ngIf="cvs.length" [(ngModel)]="selectedCvId" [ngModelOptions]="{standalone:true}" [attr.aria-label]="'Choose the CV for '+job.title"><option value="">Choose a CV</option><option *ngFor="let cv of cvs" [value]="cv.id">{{cv.originalFilename}}</option></select>
-                    <button class="primary" type="button" *ngIf="cvs.length" (click)="apply(job)" [disabled]="applyingId === job.id || !selectedCvId" [attr.aria-label]="'Apply to ' + job.title">
-                      {{applyingId === job.id ? 'Sending…' : 'Apply now'}} <span aria-hidden="true">→</span>
-                    </button>
-                    <a class="button primary" *ngIf="!cvs.length" routerLink="/cvs">Upload a CV <span aria-hidden="true">→</span></a>
-                  </div>
-                </ng-container>
-                <ng-template #otherAudience>
-                  <a class="button primary" *ngIf="!auth.authenticated()" [routerLink]="['/login']" [queryParams]="{returnUrl: applyReturnUrl(job.id)}">Sign in to apply <span aria-hidden="true">→</span></a>
-                  <span class="job-posted" *ngIf="auth.authenticated()">Candidate accounts can apply to this role.</span>
-                </ng-template>
-              </div>
-              <small class="field-error" *ngIf="auth.hasRole('CANDIDATE') && !cvs.length && !hasApplied(job.id)"><a routerLink="/cvs">Upload a CV</a> to apply.</small>
-            </article>
-          </div>
-
-          <div class="pagination" *ngIf="!loading && !errorMessage && totalPages > 1" aria-label="Job search pages">
-            <button class="secondary" type="button" (click)="goToPage(page - 1)" [disabled]="page === 0">← Previous</button>
-            <span>Page {{page + 1}} of {{totalPages}}</span>
-            <button class="secondary" type="button" (click)="goToPage(page + 1)" [disabled]="page + 1 >= totalPages">Next →</button>
-          </div>
-        </section>
-      </main>
-
-      <footer class="public-footer"><span>© {{year}} SmartRecruit. A more thoughtful way to hire.</span><a routerLink="/login" [queryParams]="{mode:'signup'}">Join the community</a></footer>
-      <div class="toast" [class.toast-error]="messageKind === 'error'" [class.success]="messageKind === 'success'" role="status" *ngIf="message">{{message}}</div>
-    </div>
+      <nav class="pager" *ngIf="totalPages > 1" aria-label="Pages">
+        <button class="btn btn-sm" type="button" [disabled]="page === 0" (click)="goToPage(page - 1)">Previous</button>
+        <span class="small">Page {{ page + 1 }} of {{ totalPages }}</span>
+        <button class="btn btn-sm" type="button" [disabled]="page + 1 >= totalPages" (click)="goToPage(page + 1)">Next</button>
+      </nav>
+    </section>
   `
 })
 export class JobsComponent implements OnInit {
-  readonly contractTypes = ['Full-time', 'Part-time', 'Contract', 'Internship', 'Temporary', 'Freelance'];
-  readonly skeletons = [1, 2, 3, 4];
-  readonly year = new Date().getFullYear();
+  readonly contractTypes = CONTRACT_TYPES;
+  readonly initials = initials;
+  readonly ago = ago;
   q = '';
   location = '';
   contractType = '';
   jobs: Job[] = [];
-  cvs: CandidateCv[] = [];
-  selectedCvId = '';
-  appliedIds = new Set<string>();
-  expandedJobIds = new Set<string>();
+  applied = new Set<string>();
   loading = true;
   errorMessage = '';
-  message = '';
-  messageKind: 'success' | 'error' = 'success';
-  applyPrompt = false;
-  applyingId = '';
   page = 0;
   totalElements = 0;
   totalPages = 0;
   private readonly pageSize = 12;
 
-  constructor(private readonly api: RecruitmentApiService, private readonly cvApi: CvApiService, public readonly auth: AuthService, private readonly router: Router, private readonly route: ActivatedRoute) {}
+  constructor(private readonly api: RecruitmentApiService, public readonly auth: AuthService,
+              private readonly router: Router, private readonly route: ActivatedRoute) {}
 
   get hasFilters() { return !!(this.q.trim() || this.location.trim() || this.contractType); }
 
   ngOnInit() {
     const params = this.route.snapshot.queryParamMap;
-    this.applyPrompt = !!params.get('apply') && this.auth.hasRole('CANDIDATE');
+    this.q = params.get('q') ?? '';
+    this.location = params.get('location') ?? '';
+    this.contractType = params.get('contract') ?? '';
+    this.page = Number(params.get('page') ?? 0) || 0;
     if (this.auth.hasRole('CANDIDATE')) {
-      this.cvApi.list().subscribe({ next: items => { this.cvs = items.filter(item => item.status === 'ACTIVE'); this.selectedCvId = this.cvs[0]?.id ?? ''; }, error: () => this.showMessage('Could not load your CVs. Open CV Studio to check your documents.', 'error') });
-      this.api.candidateApplications().subscribe({ next: items => this.appliedIds = new Set(items.map(item => item.jobId)), error: () => undefined });
+      this.api.candidateApplications().subscribe({next: items => this.applied = new Set(items.map(item => item.jobId)), error: () => undefined});
     }
     this.load();
   }
 
   search() { this.page = 0; this.load(); }
-  reset() { this.q = ''; this.location = ''; this.contractType = ''; this.page = 0; this.load(); }
-  goToPage(page: number) { this.page = page; this.load(); document.getElementById('opportunities')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  reset() { this.q = ''; this.location = ''; this.contractType = ''; this.search(); }
+  goToPage(page: number) { this.page = page; this.load(); document.getElementById('results')?.scrollIntoView({behavior: 'smooth'}); }
   trackJob(_: number, job: Job) { return job.id; }
-  companyInitial(title: string) { return (title || 'SR').trim().slice(0, 1).toUpperCase(); }
-  hasApplied(id: string) { return this.appliedIds.has(id); }
-  toggleDetails(id: string) { const expanded = new Set(this.expandedJobIds); expanded.has(id) ? expanded.delete(id) : expanded.add(id); this.expandedJobIds = expanded; }
-  applyReturnUrl(jobId: string) { return `/jobs/${encodeURIComponent(jobId)}`; }
 
   load() {
     this.loading = true;
     this.errorMessage = '';
+    // keep the search in the URL so it can be shared and survives a refresh
+    void this.router.navigate([], {relativeTo: this.route, replaceUrl: true, queryParams: {
+      q: this.q.trim() || null, location: this.location.trim() || null, contract: this.contractType || null, page: this.page || null}});
     this.api.jobs(this.q.trim(), this.location.trim(), this.contractType, this.page, this.pageSize).subscribe({
       next: result => { this.jobs = result.content ?? []; this.totalElements = result.totalElements ?? this.jobs.length; this.totalPages = result.totalPages ?? 0; this.loading = false; },
-      error: error => { this.errorMessage = apiError(error, 'Please try again in a moment.'); this.jobs = []; this.totalElements = 0; this.totalPages = 0; this.loading = false; }
+      error: error => { this.errorMessage = apiError(error, 'Open roles could not be loaded.'); this.jobs = []; this.totalElements = 0; this.totalPages = 0; this.loading = false; }
     });
   }
-
-  apply(job: Job) {
-    const cv = this.cvs.find(item => item.id === this.selectedCvId);
-    if (!cv) return;
-    this.applyingId = job.id;
-    this.api.apply(job.id, cv.id).subscribe({
-      next: () => { this.appliedIds = new Set(this.appliedIds).add(job.id); this.showMessage(`Application sent for ${job.title}.`, 'success'); this.applyingId = ''; },
-      error: error => { this.showMessage(apiError(error, 'Your application could not be sent. Please try again.'), 'error'); this.applyingId = ''; }
-    });
-  }
-
-  private showMessage(message: string, kind: 'success' | 'error') { this.message = message; this.messageKind = kind; window.setTimeout(() => { if (this.message === message) this.message = ''; }, 5000); }
 }

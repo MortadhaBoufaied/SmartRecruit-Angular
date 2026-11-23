@@ -5,100 +5,103 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { apiError } from '../../core/api-error';
 import { AuthService } from '../../core/auth.service';
 import { RegisterRequest } from '../../models/api.models';
+import { IconComponent } from '../../shared/icon.component';
+import { StageTrackComponent } from '../../shared/stage-track.component';
 
 type AuthMode = 'login' | 'signup';
 type SignupRole = 'CANDIDATE' | 'RECRUITER';
 
 @Component({
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, RouterLink],
+  imports: [CommonModule, ReactiveFormsModule, RouterLink, IconComponent, StageTrackComponent],
   template: `
-    <main class="auth">
-      <a class="skip-link" href="#auth-form-card">Skip to account form</a>
-      <section class="auth-story">
-        <a class="brand" routerLink="/jobs" aria-label="SmartRecruit home">
-          <i class="brand-mark">SR</i><span class="brand-copy"><span class="brand-name">SmartRecruit</span><small class="brand-caption">Work that moves you forward</small></span>
+    <div class="auth">
+      <section class="auth-side">
+        <a class="brand" routerLink="/jobs" aria-label="SmartRecruit job board">
+          <span class="brand-mark" aria-hidden="true">S<i></i></span><span class="brand-name">SmartRecruit</span>
         </a>
-        <div class="auth-story-copy">
-          <span class="hero-eyebrow">A clearer way to move forward</span>
-          <h1 *ngIf="mode === 'login'">Your next step starts here.</h1>
-          <h1 *ngIf="mode === 'signup'">Make room for what’s next.</h1>
-          <p>Explore opportunities, bring your experience into focus and keep every important step in one place.</p>
-          <div class="auth-benefits">
-            <span><i>✓</i> Browse roles and keep your search organized</span>
-            <span><i>✓</i> Build a stronger profile with CV insights</span>
-            <span><i>✓</i> Follow applications and updates in one workspace</span>
+        <div class="stack" style="gap:20px">
+          <h1>{{ mode === 'login' ? 'Pick up where you left off.' : 'Your next role, one clear step at a time.' }}</h1>
+          <p>Apply with your CV, see exactly where each application stands, and get your interview details in one place.</p>
+          <sr-stage-track status="INTERVIEW" />
+        </div>
+        <p class="small hide-sm" style="color:rgba(255,255,255,.78)">Hiring teams in Tunis, Sfax and Sousse post their open roles here.</p>
+      </section>
+
+      <main class="auth-main" id="main">
+        <a routerLink="/jobs" class="row small" style="text-decoration:none"><sr-icon name="back" />Back to the job board</a>
+
+        <ng-container *ngIf="mode === 'login'; else signupView">
+          <div class="stack tight">
+            <h2 style="font-size:1.6rem">Sign in</h2>
+            <p class="muted">Use the email you registered with.</p>
           </div>
-        </div>
-        <small class="auth-story-foot">Thoughtful tools for better hiring journeys.</small>
-      </section>
+          <div class="alert notice" *ngIf="expired"><p>Your session ended. Sign in again to continue.</p></div>
+          <form class="form" [formGroup]="loginForm" (ngSubmit)="login()" novalidate>
+            <label class="field"><span>Email</span>
+              <input type="email" formControlName="email" autocomplete="email" [attr.aria-invalid]="showLoginEmailError">
+              <small class="err" *ngIf="showLoginEmailError">Enter a valid email address.</small>
+            </label>
+            <label class="field"><span>Password</span>
+              <input type="password" formControlName="password" autocomplete="current-password">
+              <small class="err" *ngIf="loginForm.controls.password.touched && loginForm.controls.password.invalid">Enter your password.</small>
+            </label>
+            <div class="alert error" role="alert" *ngIf="errorMessage"><p>{{ errorMessage }}</p></div>
+            <button class="btn btn-primary btn-lg btn-block" type="submit" [disabled]="busy">{{ busy ? 'Signing in…' : 'Sign in' }}</button>
+          </form>
+          <p class="small">New to SmartRecruit? <button class="link-btn" type="button" (click)="setMode('signup')">Create an account</button></p>
+        </ng-container>
 
-      <section class="auth-form-side">
-        <div class="auth-card" id="auth-form-card">
-          <a class="auth-top-link" routerLink="/jobs">← Back to opportunities</a>
-          <ng-container *ngIf="mode === 'login'; else signupView">
-            <span class="eyebrow">WELCOME BACK</span>
-            <h2>Sign in to your workspace</h2>
-            <p>Pick up where you left off.</p>
-            <form class="auth-form" [formGroup]="loginForm" (ngSubmit)="login()" novalidate>
-              <label>Email address
-                <input type="email" formControlName="email" autocomplete="email" placeholder="you@example.com" [attr.aria-invalid]="showLoginEmailError">
+        <ng-template #signupView>
+          <div class="stack tight">
+            <h2 style="font-size:1.6rem">Create your account</h2>
+            <p class="muted">You can browse jobs without an account. You need one to apply or to post roles.</p>
+          </div>
+          <div class="segmented" role="group" aria-label="Account type">
+            <button type="button" [attr.aria-pressed]="signupRole === 'CANDIDATE'" (click)="selectRole('CANDIDATE')">I'm looking for work</button>
+            <button type="button" [attr.aria-pressed]="signupRole === 'RECRUITER'" (click)="selectRole('RECRUITER')">I'm hiring</button>
+          </div>
+          <div class="alert success" role="status" *ngIf="successMessage"><p>{{ successMessage }}</p>
+            <button class="btn btn-sm" type="button" *ngIf="signupRole === 'CANDIDATE'" (click)="setMode('login')">Sign in</button></div>
+          <form class="form" [formGroup]="signupForm" (ngSubmit)="signup()" novalidate *ngIf="!successMessage">
+            <label class="field"><span>Full name</span>
+              <input type="text" formControlName="fullName" autocomplete="name">
+              <small class="err" *ngIf="signupForm.controls.fullName.touched && signupForm.controls.fullName.invalid">Enter your full name.</small>
+            </label>
+            <label class="field"><span>{{ signupRole === 'RECRUITER' ? 'Work email' : 'Email' }}</span>
+              <input type="email" formControlName="email" autocomplete="email">
+              <small class="err" *ngIf="signupForm.controls.email.touched && signupForm.controls.email.invalid">Enter a valid email address.</small>
+            </label>
+            <div class="form-grid">
+              <label class="field"><span>Password</span>
+                <input type="password" formControlName="password" autocomplete="new-password" aria-describedby="pw-hint">
               </label>
-              <small class="field-error" *ngIf="showLoginEmailError">Enter a valid email address.</small>
-              <label>Password
-                <input type="password" formControlName="password" autocomplete="current-password" placeholder="Your password">
+              <label class="field"><span>Repeat password</span>
+                <input type="password" formControlName="confirmPassword" autocomplete="new-password">
               </label>
-              <small class="field-error" *ngIf="loginForm.controls.password.touched && loginForm.controls.password.invalid">Enter your password to continue.</small>
-              <div class="auth-message error" role="alert" *ngIf="errorMessage">{{errorMessage}}</div>
-              <button class="primary wide" type="submit" [disabled]="busy">{{busy ? 'Signing in…' : 'Sign in'}}</button>
-            </form>
-            <div class="auth-links"><span>New to SmartRecruit?</span><button type="button" (click)="setMode('signup')">Create an account</button></div>
-          </ng-container>
-
-          <ng-template #signupView>
-            <span class="eyebrow">GET STARTED</span>
-            <h2>Create your account</h2>
-            <p>Choose how you’ll use SmartRecruit. You can browse public opportunities without an account.</p>
-            <div class="auth-links role-choice" aria-label="Account type">
-              <button type="button" [class.selected]="signupRole === 'CANDIDATE'" [attr.aria-pressed]="signupRole === 'CANDIDATE'" (click)="selectRole('CANDIDATE')">I’m looking for work</button>
-              <button type="button" [class.selected]="signupRole === 'RECRUITER'" [attr.aria-pressed]="signupRole === 'RECRUITER'" (click)="selectRole('RECRUITER')">I’m hiring</button>
+              <small class="hint full" id="pw-hint" *ngIf="!(signupForm.controls.password.touched && signupForm.controls.password.invalid) && !(signupForm.controls.confirmPassword.touched && passwordMismatch)">At least 12 characters.</small>
+              <small class="err full" *ngIf="signupForm.controls.password.touched && signupForm.controls.password.invalid">Use 12 to 72 characters.</small>
+              <small class="err full" *ngIf="signupForm.controls.confirmPassword.touched && passwordMismatch">The passwords don't match.</small>
             </div>
-            <div class="auth-message success" role="status" *ngIf="successMessage">{{successMessage}}</div>
-            <form class="auth-form" [formGroup]="signupForm" (ngSubmit)="signup()" novalidate>
-              <label>Full name
-                <input type="text" formControlName="fullName" autocomplete="name" placeholder="Your name">
+            <div class="field" *ngIf="signupRole === 'RECRUITER'">
+              <span>Proof of employment</span>
+              <label class="dropzone" [class.over]="!!proof">
+                <input type="file" accept=".pdf,.jpg,.jpeg,.png" (change)="onProofSelected($event)" aria-describedby="proof-hint">
+                <sr-icon name="upload" />
+                <strong>{{ proof ? proof.name : 'Choose a file' }}</strong>
+                <small id="proof-hint">A work contract, badge or company letter. PDF, JPG or PNG up to 10 MB. An administrator checks it before your account opens.</small>
               </label>
-              <small class="field-error" *ngIf="signupForm.controls.fullName.touched && signupForm.controls.fullName.invalid">Enter your full name (up to 100 characters).</small>
-              <label>Email address
-                <input type="email" formControlName="email" autocomplete="email" placeholder="you@example.com">
-              </label>
-              <small class="field-error" *ngIf="signupForm.controls.email.touched && signupForm.controls.email.invalid">Enter a valid email address.</small>
-              <div class="grid2">
-                <label>Password
-                  <input type="password" formControlName="password" autocomplete="new-password" placeholder="12 characters minimum">
-                </label>
-                <label>Confirm password
-                  <input type="password" formControlName="confirmPassword" autocomplete="new-password" placeholder="Repeat password">
-                </label>
-              </div>
-                <small class="input-hint">Use 12–72 characters. Passwords are stored securely.</small>
-              <small class="field-error" *ngIf="signupForm.controls.password.touched && signupForm.controls.password.invalid">Your password must contain 12–72 characters.</small>
-              <small class="field-error" *ngIf="signupForm.controls.confirmPassword.touched && passwordMismatch">Passwords do not match.</small>
-              <ng-container *ngIf="signupRole === 'RECRUITER'">
-                <label>Employment proof <span class="required-mark">Required</span>
-                  <input type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" aria-required="true" (change)="onProofSelected($event)">
-                </label>
-                <small class="input-hint">PDF, JPG or PNG · up to 10 MB. A platform administrator reviews recruiter accounts.</small>
-                <small class="field-error" *ngIf="proofError">{{proofError}}</small>
-              </ng-container>
-              <div class="auth-message error" role="alert" *ngIf="errorMessage">{{errorMessage}}</div>
-              <button class="primary wide" type="submit" [disabled]="busy || !signupReady">{{busy ? 'Creating account…' : signupRole === 'RECRUITER' ? 'Submit for review' : 'Create candidate account'}}</button>
-            </form>
-            <div class="auth-links"><span>Already have an account?</span><button type="button" (click)="setMode('login')">Sign in</button></div>
-          </ng-template>
-        </div>
-      </section>
-    </main>
+              <small class="err" *ngIf="proofError">{{ proofError }}</small>
+            </div>
+            <div class="alert error" role="alert" *ngIf="errorMessage"><p>{{ errorMessage }}</p></div>
+            <button class="btn btn-primary btn-lg btn-block" type="submit" [disabled]="busy || !signupReady">
+              {{ busy ? 'Creating your account…' : signupRole === 'RECRUITER' ? 'Send for review' : 'Create account' }}
+            </button>
+          </form>
+          <p class="small">Already registered? <button class="link-btn" type="button" (click)="setMode('login')">Sign in</button></p>
+        </ng-template>
+      </main>
+    </div>
   `
 })
 export class AuthComponent implements OnInit {
@@ -127,6 +130,7 @@ export class AuthComponent implements OnInit {
     if (this.route.snapshot.queryParamMap.get('mode') === 'signup') this.mode = 'signup';
   }
 
+  get expired() { return this.route.snapshot.queryParamMap.has('expired'); }
   get showLoginEmailError() { const control = this.loginForm.controls.email; return control.touched && control.invalid; }
   get passwordMismatch() { return !!this.signupForm.controls.confirmPassword.value && this.signupForm.controls.password.value !== this.signupForm.controls.confirmPassword.value; }
   get signupReady() { return this.signupForm.valid && !this.passwordMismatch && (this.signupRole === 'CANDIDATE' || !!this.proof); }
@@ -189,8 +193,8 @@ export class AuthComponent implements OnInit {
       next: () => {
         this.busy = false;
         this.successMessage = this.signupRole === 'RECRUITER'
-          ? 'Your recruiter account has been submitted for review. We’ll update you when it is approved.'
-          : 'Your account is ready. Sign in to complete your profile and upload your CV.';
+          ? 'Thanks. An administrator will review your proof of employment; you can sign in once your account is approved.'
+          : 'Your account is ready. Sign in to upload your CV and start applying.';
         this.signupForm.reset();
         this.proof = null;
       },

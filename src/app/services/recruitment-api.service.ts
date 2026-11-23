@@ -1,9 +1,53 @@
-import {HttpClient} from '@angular/common/http';import {Injectable} from '@angular/core';import {environment} from '../../environments/environment';import {Application,Business,BusinessRequest,Job,JobRequest,Page} from '../models/api.models';
-@Injectable({providedIn:'root'})export class RecruitmentApiService{private a=environment.apiBaseUrl;constructor(private h:HttpClient){}
- jobs(q='',location='',contractType='',page=0,size=20){return this.h.get<Page<Job>>(`${this.a}/jobs`,{params:{q,location,contractType,page,size}})}job(id:string){return this.h.get<Job>(`${this.a}/jobs/${id}`)}
- recruiterBusinesses(){return this.h.get<Business[]>(`${this.a}/recruiter/businesses`)}createRecruiterBusiness(v:BusinessRequest){return this.h.post<Business>(`${this.a}/recruiter/businesses`,v)}updateRecruiterBusiness(id:string,v:BusinessRequest){return this.h.patch<Business>(`${this.a}/recruiter/businesses/${id}`,v)}
- recruiterJobs(){return this.h.get<Job[]>(`${this.a}/recruiter/jobs`)}createJob(v:JobRequest){return this.h.post<Job>(`${this.a}/recruiter/jobs`,v)}updateJob(id:string,v:JobRequest){return this.h.patch<Job>(`${this.a}/recruiter/jobs/${id}`,v)}publishJob(id:string){return this.h.post<Job>(`${this.a}/recruiter/jobs/${id}/publish`,{})}closeJob(id:string){return this.h.post<Job>(`${this.a}/recruiter/jobs/${id}/close`,{})}reopenJob(id:string){return this.h.post<Job>(`${this.a}/recruiter/jobs/${id}/reopen`,{})}deleteJob(id:string){return this.h.delete<Job>(`${this.a}/recruiter/jobs/${id}`)}
- recruiterApplications(){return this.h.get<Application[]>(`${this.a}/recruiter/applications`)}updateApplication(id:string,status:string){return this.h.patch<Application>(`${this.a}/recruiter/applications/${id}/status`,{status})}
- apply(jobId:string,candidateCvId:string,message=''){return this.h.post<Application>(`${this.a}/applications`,{jobId,candidateCvId,message})}candidateApplications(){return this.h.get<Application[]>(`${this.a}/candidate/applications`)}
- businesses(){return this.h.get<Business[]>(`${this.a}/admin/businesses`)}createBusiness(v:Partial<Business>){return this.h.post<Business>(`${this.a}/admin/businesses`,v)}updateBusiness(id:string,v:Partial<Business>){return this.h.patch<Business>(`${this.a}/admin/businesses/${id}`,v)}deleteBusiness(id:string){return this.h.delete<void>(`${this.a}/admin/businesses/${id}`)}
- adminJobs(){return this.h.get<Job[]>(`${this.a}/admin/jobs`)}adminCloseJob(id:string){return this.h.post<Job>(`${this.a}/admin/jobs/${id}/close`,{})}adminStats(){return this.h.get<Record<string,number>>(`${this.a}/admin/recruitment/stats`)}}
+import {HttpClient} from '@angular/common/http';
+import {Injectable} from '@angular/core';
+import {environment} from '../../environments/environment';
+import {Application, ApplicationStatus, Business, BusinessRequest, Job, JobRequest, Page} from '../models/api.models';
+import {rows} from '../shared/rows';
+
+@Injectable({providedIn: 'root'})
+export class RecruitmentApiService {
+  private readonly api = environment.apiBaseUrl;
+  constructor(private readonly http: HttpClient) {}
+
+  // public job board
+  jobs(query = '', location = '', contractType = '', page = 0, size = 12) {
+    return this.http.get<Page<Job>>(`${this.api}/jobs`, {params: {query, location, contractType, page, size}});
+  }
+  job(id: string) { return this.http.get<Job>(`${this.api}/jobs/${id}`); }
+
+  // recruiter
+  recruiterBusinesses() { return this.http.get<Business[]>(`${this.api}/recruiter/businesses`); }
+  createRecruiterBusiness(value: BusinessRequest) { return this.http.post<Business>(`${this.api}/recruiter/businesses`, value); }
+  updateRecruiterBusiness(id: string, value: Partial<BusinessRequest>) {
+    return this.http.patch<Business>(`${this.api}/recruiter/businesses/${id}`, value);
+  }
+  recruiterJobs() { return this.http.get<Job[] | Page<Job>>(`${this.api}/recruiter/jobs`, {params: {size: 200}}).pipe(rows()); }
+  createJob(value: JobRequest) { return this.http.post<Job>(`${this.api}/recruiter/jobs`, value); }
+  updateJob(id: string, value: Partial<JobRequest>) { return this.http.patch<Job>(`${this.api}/recruiter/jobs/${id}`, value); }
+  closeJob(id: string) { return this.http.post<Job>(`${this.api}/recruiter/jobs/${id}/close`, {}); }
+  reopenJob(id: string) { return this.http.post<Job>(`${this.api}/recruiter/jobs/${id}/reopen`, {}); }
+  deleteJob(id: string) { return this.http.delete<void>(`${this.api}/recruiter/jobs/${id}`); }
+  recruiterApplications() {
+    return this.http.get<Application[] | Page<Application>>(`${this.api}/recruiter/applications`, {params: {size: 500}}).pipe(rows());
+  }
+  updateApplication(id: string, status: ApplicationStatus) {
+    return this.http.patch<Application>(`${this.api}/recruiter/applications/${id}/status`, {status});
+  }
+
+  // candidate
+  apply(jobId: string, candidateCvId: string, message = '') {
+    return this.http.post<Application>(`${this.api}/applications`, {jobId, candidateCvId, message});
+  }
+  candidateApplications() {
+    return this.http.get<Application[] | Page<Application>>(`${this.api}/candidate/applications`, {params: {size: 200}}).pipe(rows());
+  }
+
+  // administrator
+  businesses() { return this.http.get<Business[]>(`${this.api}/admin/businesses`); }
+  createBusiness(value: Partial<Business>) { return this.http.post<Business>(`${this.api}/admin/businesses`, value); }
+  updateBusiness(id: string, value: Partial<Business>) { return this.http.patch<Business>(`${this.api}/admin/businesses/${id}`, value); }
+  deactivateBusiness(id: string) { return this.http.delete<void>(`${this.api}/admin/businesses/${id}`); }
+  adminJobs() { return this.http.get<Job[]>(`${this.api}/admin/jobs`); }
+  adminCloseJob(id: string) { return this.http.post<Job>(`${this.api}/admin/jobs/${id}/close`, {}); }
+  adminStats() { return this.http.get<Record<string, number>>(`${this.api}/admin/recruitment/stats`); }
+}

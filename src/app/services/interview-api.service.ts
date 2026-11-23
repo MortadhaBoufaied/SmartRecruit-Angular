@@ -4,22 +4,20 @@ import {Observable} from 'rxjs';
 import {environment} from '../../environments/environment';
 import {Interview} from '../models/api.models';
 
+/** Candidate, job and names are filled in by the backend from the application. */
 export interface CreateInterviewPayload {
   applicationId: string;
-  candidateId: string;
-  jobId?: string;
   scheduledAt: string;
   externalMeetingUrl: string;
-  // The backend ignores extra fields today; kept for future expansion.
   durationMinutes?: number;
   notes?: string;
-  jobTitle?: string;
-  candidateName?: string;
 }
 
 export interface UpdateInterviewPayload {
   scheduledAt: string;
   externalMeetingUrl: string;
+  durationMinutes?: number;
+  notes?: string;
 }
 
 @Injectable({providedIn: 'root'})
@@ -49,13 +47,10 @@ export class InterviewApiService {
     return this.http.post<Interview>(`${this.base}/recruiter/interviews/${id}/done`, {});
   }
 
-  delete(id: string): Observable<void> {
-    return this.http.delete<void>(`${this.base}/recruiter/interviews/${id}`);
-  }
 
   // Candidate-driven reschedule workflow.
-  requestDelay(id: string, body: {proposedAt: string; reason?: string}) {
-    return this.http.post(`${this.base}/candidate/interviews/${id}/delay-request`, body);
+  requestDelay(id: string, proposedScheduledAt: string) {
+    return this.http.post(`${this.base}/candidate/interviews/${id}/delay-request`, {proposedScheduledAt});
   }
   approveDelay(id: string) {
     return this.http.post<Interview>(`${this.base}/recruiter/interviews/${id}/delay-request/approve`, {});

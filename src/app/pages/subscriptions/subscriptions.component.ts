@@ -1,4 +1,5 @@
 import {CommonModule} from '@angular/common';
+import {statusLabel, statusTone} from '../../shared/labels';
 import {Component, OnInit} from '@angular/core';
 import {FormBuilder, FormsModule, ReactiveFormsModule, Validators} from '@angular/forms';
 import {apiError} from '../../core/api-error';
@@ -12,71 +13,135 @@ import {SubscriptionApiService} from '../../services/subscription-api.service';
   standalone: true,
   imports: [CommonModule, FormsModule, ReactiveFormsModule],
   template: `
-    <div class="page-intro"><span class="page-kicker">SUBSCRIPTIONS</span><h1>Plans and billing</h1><p *ngIf="!isAdmin">Review your current plan, what it includes and the history linked to your account.</p><p *ngIf="isAdmin">Manage plan options and review recruiter subscription status.</p></div>
-    <div class="auth-message error" role="alert" *ngIf="error">{{error}}</div><div class="auth-message success" role="status" *ngIf="message">{{message}}</div>
+    <div class="page">
+      <div class="page-head">
+        <div><h1>{{ isAdmin ? 'Plans' : 'Plan & billing' }}</h1>
+          <p>{{ isAdmin ? 'The plans candidates and recruiters can choose, and every company subscription.' : 'Your current plan, other plans you can switch to, and your billing history.' }}</p></div>
+      </div>
+      <div class="alert error" role="alert" *ngIf="error"><p>{{ error }}</p><button class="btn btn-sm" type="button" (click)="error = ''">Dismiss</button></div>
+      <div class="alert success" role="status" *ngIf="message"><p>{{ message }}</p></div>
 
-    <ng-container *ngIf="isAdmin; else accountView">
-      <section class="panel"><h2>{{editingPlanId ? 'Edit plan' : 'Create a plan'}}</h2>
-        <form class="form-grid" [formGroup]="planForm" (ngSubmit)="createPlan()">
-          <label>Plan code<input formControlName="planCode" placeholder="RECRUITER_TEAM" [readonly]="!!editingPlanId"></label>
-          <label>Name<input formControlName="displayName"></label>
-          <label>Audience<select formControlName="audience" [disabled]="!!editingPlanId"><option value="CANDIDATE">Candidate</option><option value="RECRUITER">Recruiter</option></select></label>
-          <label>Price per billing period<input type="number" min="0" step="0.01" formControlName="price"></label>
-          <label>Currency<input maxlength="3" formControlName="currency"></label>
-          <label>Billing cycle<select formControlName="billingPeriodDays"><option [ngValue]="30">Monthly · 30 days</option><option [ngValue]="365">Yearly · 365 days</option></select></label>
-          <label>Trial days<input type="number" min="0" max="90" formControlName="trialDays"></label>
-          <label class="full">Description<input formControlName="description"></label>
-          <label class="full">Features, separated by commas<input formControlName="features"></label>
-          <label *ngIf="editingPlanId"><input type="checkbox" formControlName="active"> Plan is active</label>
-          <div class="full"><small>Changing plan details does not change existing active subscriptions.</small></div>
-          <button class="primary" [disabled]="planForm.invalid || saving">{{saving?'Saving…':editingPlanId ? 'Save plan' : 'Create plan'}}</button>
-          <button type="button" *ngIf="editingPlanId" (click)="cancelEdit()">Cancel edit</button>
-        </form>
-      </section>
-      <section class="panel"><div class="section-heading"><div><h2>Recruiter subscriptions</h2><p>Review plan status and billing dates.</p></div></div>
-        <div class="state" *ngIf="loadingCompany">Loading recruiter subscriptions…</div>
-        <div class="table-wrap" *ngIf="!loadingCompany && companySubscriptions?.content?.length"><table><thead><tr><th>Recruiter</th><th>Plan</th><th>Status</th><th>Started</th><th>Ends</th><th>Update status</th></tr></thead>
-          <tbody><tr *ngFor="let item of companySubscriptions?.content"><td><strong>{{businessName(item.ownerId)}}</strong><small>{{ownerName(item.ownerId)}}</small></td><td>{{item.planName}}<small>{{item.planCode}}</small></td><td>{{item.startsAt | date:'mediumDate'}}</td><td>{{item.endsAt | date:'mediumDate'}}</td><td><div class="subscription-admin-controls">
-            <label>Status<select [(ngModel)]="companyStatusSelection[item.id]" [ngModelOptions]="{standalone:true}" [disabled]="saving"><option value="ACTIVE">Active</option><option value="PAST_DUE">Past due</option><option value="SUSPENDED">Suspended</option><option value="CANCELLED">Cancelled</option></select></label>
-            <label>Plan<select [(ngModel)]="companyPlanSelection[item.id]" [ngModelOptions]="{standalone:true}" [disabled]="saving"><option *ngFor="let plan of plansForSubscription(item)" [value]="plan.planCode">{{plan.displayName}}{{plan.active?'':' · inactive'}}</option></select></label>
-            <label>End date<input type="date" [(ngModel)]="companyEndDateSelection[item.id]" [ngModelOptions]="{standalone:true}" [disabled]="saving"></label>
-            <button class="secondary" type="button" (click)="saveCompanySubscription(item)" [disabled]="saving || !companyStatusSelection[item.id]">Save</button>
-          </div></td></tr></tbody></table></div>
-        <div class="empty" *ngIf="!loadingCompany && !companySubscriptions?.content?.length">No recruiter subscriptions yet.</div>
-      </section>
-      <section class="panel"><div class="section-heading"><div><h2>Plan catalog</h2><p>Active and inactive plans remain visible to administrators.</p></div></div><div class="state" *ngIf="loadingPlans">Loading plans…</div><div class="empty" *ngIf="!loadingPlans && !plans.length">No plans are configured.</div><div class="cards" *ngIf="plans.length"><article *ngFor="let plan of plans"><span class="pill" [ngClass]="plan.active?'success':'neutral'">{{plan.audience}} · {{plan.active ? 'ACTIVE' : 'INACTIVE'}}</span><h3>{{plan.displayName}}</h3><p>{{plan.planCode}} · {{plan.price | currency:plan.currency}} / {{plan.billingPeriodDays}} days</p><small>{{plan.features.join(' · ') || 'No features listed'}}</small><div class="actions"><button class="secondary" (click)="editPlan(plan)">Edit plan</button></div></article></div></section>
-    </ng-container>
+      <!-- ============================== member -->
+      <ng-container *ngIf="!isAdmin">
+        <section class="sheet" aria-labelledby="current-title">
+          <div class="sheet-head"><h2 id="current-title">Current plan</h2><span class="status" [ngClass]="tone(current?.status)" *ngIf="current">{{ label(current.status) }}</span></div>
+          <div class="sheet-body" *ngIf="loadingCurrent"><div class="skeleton line" style="width:50%"></div></div>
+          <div class="sheet-body stack" *ngIf="!loadingCurrent && current as c">
+            <div class="row" style="align-items:baseline;gap:14px">
+              <span style="font-size:1.6rem;font-weight:800;letter-spacing:-.02em">{{ c.planName || c.planCode }}</span>
+              <span class="muted" *ngIf="c.status !== 'CANCELLED' && c.status !== 'EXPIRED'">{{ c.autoRenew ? 'Renews' : 'Ends' }} on {{ c.endsAt | date:'d MMM y' }} · {{ daysRemaining }} days left</span>
+              <span class="muted" *ngIf="c.status === 'CANCELLED'">Access until {{ c.endsAt | date:'d MMM y' }}</span>
+            </div>
+            <div class="alert notice" *ngIf="c.pendingPlanCode"><p>Your plan changes to <strong>{{ c.pendingPlanCode }}</strong> on {{ (c.changeEffectiveAt || c.endsAt) | date:'d MMM y' }}.</p></div>
+            <div class="row">
+              <button class="btn" type="button" (click)="renew()" [disabled]="saving" *ngIf="c.status !== 'ACTIVE' || !c.autoRenew">Renew now</button>
+              <button class="btn btn-danger" type="button" (click)="cancel()" [disabled]="saving" *ngIf="c.status === 'ACTIVE' || c.status === 'TRIALING'">Cancel plan</button>
+            </div>
+          </div>
+          <div class="sheet-body" *ngIf="!loadingCurrent && !current"><p class="muted">You don't have a plan yet. Choose one below.</p></div>
+        </section>
 
-    <ng-template #accountView>
-      <div class="state" *ngIf="loadingCurrent">Loading your subscription…</div>
-      <section class="panel current-plan" *ngIf="!loadingCurrent && current; else noPlan">
-        <div><span class="eyebrow">CURRENT PLAN</span><h2>{{current.planName}}</h2><p>{{statusLabel(current.status)}} · {{current.planCode}}</p>
-          <p>Current period ends {{current.endsAt | date:'longDate'}}<span *ngIf="daysRemaining >= 0"> · {{daysRemaining}} days remaining</span></p>
-          <p class="muted" *ngIf="current.autoRenew">Auto-renew is on.</p><p class="muted" *ngIf="!current.autoRenew">Auto-renew is off.</p>
-          <p class="muted" *ngIf="current.pendingPlanCode">{{current.pendingPlanCode}} starts {{current.changeEffectiveAt | date:'longDate'}}. You can’t schedule another change until then.</p>
+        <div class="stack">
+          <h2>{{ current ? 'Other plans' : 'Choose a plan' }}</h2>
+          <div class="plans">
+            <div class="skeleton block" *ngIf="loadingPlans"></div>
+            <article class="plan" *ngFor="let plan of plansForAudience(audience)" [class.current]="plan.planCode === current?.planCode">
+              <div class="row between"><h3>{{ plan.displayName }}</h3><span class="status ok" *ngIf="plan.planCode === current?.planCode">Your plan</span></div>
+              <div class="price">{{ plan.price === 0 ? 'Free' : (plan.price | number:'1.0-2') + ' ' + plan.currency }}<small *ngIf="plan.price > 0"> / {{ periodLabel(plan.billingPeriodDays) }}</small></div>
+              <p class="small" *ngIf="plan.description">{{ plan.description }}</p>
+              <small *ngIf="plan.trialDays" style="color:var(--saffron-ink);font-weight:600">{{ plan.trialDays }}-day free trial</small>
+              <ul *ngIf="plan.features.length"><li *ngFor="let f of plan.features">{{ f }}</li></ul>
+              <button class="btn" type="button" [class.btn-primary]="!current || plan.price > currentPlanPrice" *ngIf="plan.planCode !== current?.planCode"
+                      [disabled]="saving || plan.planCode === current?.pendingPlanCode" (click)="choosePlan(plan)">
+                {{ !current ? 'Choose ' + plan.displayName : plan.price > currentPlanPrice ? 'Upgrade' : (plan.planCode === current?.pendingPlanCode ? 'Scheduled' : 'Switch at renewal') }}
+              </button>
+            </article>
+          </div>
         </div>
-        <div class="actions"><button class="secondary" (click)="renew()" [disabled]="saving">{{saving?'Updating…':'Renew plan'}}</button><button class="danger" (click)="cancel()" [disabled]="saving || current.status === 'CANCELLED'">Cancel plan</button></div>
-      </section>
-      <ng-template #noPlan><div class="empty no-plan-state" *ngIf="!loadingCurrent && !error"><span>No current subscription is available for this account. Review the options below to get started.</span><button class="secondary" *ngIf="history?.content?.length" (click)="renew()" [disabled]="saving">{{saving?'Renewing…':'Renew previous plan'}}</button></div></ng-template>
 
-      <section class="panel"><div class="page-head"><div><h2>Available {{audience.toLowerCase()}} plans</h2><p class="muted">Plan changes use a mock payment provider in this environment; no real payment method is charged.</p></div></div>
-        <div class="state" *ngIf="loadingPlans">Loading available plans…</div><div class="empty" *ngIf="!loadingPlans && !plans.length">No plans are available right now. Check back later.</div>
-        <div class="cards plans" *ngIf="plans.length"><article *ngFor="let plan of plans" [class.selected]="current?.planCode === plan.planCode">
-          <span class="pill" [ngClass]="plan.trialDays?'success':'neutral'">{{plan.trialDays ? plan.trialDays + ' day trial' : plan.audience}}</span><h3>{{plan.displayName}}</h3><strong>{{plan.price | currency:plan.currency}}<small> / {{periodLabel(plan.billingPeriodDays)}}</small></strong>
-          <p>{{plan.description}}</p><ul><li *ngFor="let feature of plan.features">{{feature}}</li></ul>
-          <button class="primary" *ngIf="!current" (click)="choosePlan(plan)" [disabled]="saving">{{saving?'Updating…':'Choose plan'}}</button>
-          <button class="primary" *ngIf="current && current.planCode !== plan.planCode && plan.price > currentPlanPrice" (click)="choosePlan(plan)" [disabled]="saving || !!current.pendingPlanCode">{{saving?'Updating…':'Upgrade now'}}</button>
-          <button class="secondary" *ngIf="current && current.planCode !== plan.planCode && plan.price < currentPlanPrice" (click)="choosePlan(plan)" [disabled]="saving || !!current.pendingPlanCode">{{saving?'Updating…':'Schedule downgrade'}}</button>
-          <span class="plan-current-label" *ngIf="current?.planCode === plan.planCode">✓ Current plan</span>
-        </article></div>
-      </section>
+        <div class="grid two" style="align-items:start">
+          <section class="sheet" aria-labelledby="hist-title">
+            <div class="sheet-head"><h2 id="hist-title">Plan history</h2></div>
+            <div class="table-wrap" *ngIf="history?.content?.length; else noHistory">
+              <table><thead><tr><th>Date</th><th>Change</th><th>Plan</th></tr></thead>
+                <tbody><tr *ngFor="let h of history!.content"><td><small>{{ h.occurredAt | date:'d MMM y' }}</small></td><td>{{ label(h.action) }}</td><td>{{ h.toPlanCode || h.fromPlanCode }}</td></tr></tbody></table>
+            </div>
+            <ng-template #noHistory><div class="sheet-body"><p class="muted">{{ loadingBilling ? 'Loading…' : 'No changes yet.' }}</p></div></ng-template>
+          </section>
+          <section class="sheet" aria-labelledby="inv-title">
+            <div class="sheet-head"><h2 id="inv-title">Invoices</h2></div>
+            <div class="table-wrap" *ngIf="invoices?.content?.length; else noInvoices">
+              <table><thead><tr><th>Date</th><th>Plan</th><th class="num">Amount</th><th>Status</th></tr></thead>
+                <tbody><tr *ngFor="let i of invoices!.content"><td><small>{{ i.issuedAt | date:'d MMM y' }}</small></td><td>{{ i.planCode }}</td>
+                  <td class="num">{{ i.amount | number:'1.2-2' }} {{ i.currency }}</td><td><span class="status" [ngClass]="tone(i.status)">{{ label(i.status) }}</span></td></tr></tbody></table>
+            </div>
+            <ng-template #noInvoices><div class="sheet-body"><p class="muted">{{ loadingBilling ? 'Loading…' : 'No invoices. Free plans and trials are not billed.' }}</p></div></ng-template>
+          </section>
+        </div>
+      </ng-container>
 
-      <section class="panel"><h2>Billing history</h2><div class="state" *ngIf="loadingBilling">Loading billing history…</div><div class="table-wrap" *ngIf="!loadingBilling && invoices?.content?.length"><table><thead><tr><th>Plan</th><th>Amount</th><th>Status</th><th>Issued</th></tr></thead>
-        <tbody><tr *ngFor="let invoice of invoices?.content"><td>{{invoice.planCode}}</td><td>{{invoice.amount | currency:invoice.currency}}</td><td>{{invoice.status}}</td><td>{{invoice.issuedAt | date:'mediumDate'}}</td></tr></tbody></table></div>
-        <p class="empty" *ngIf="!loadingBilling && !invoices?.content?.length">No invoices yet.</p>
-      </section>
-      <section class="panel"><h2>Plan changes</h2><div class="metric-row" *ngFor="let item of history?.content"><span>{{statusLabel(item.action)}}</span><b>{{item.toPlanCode || statusLabel(item.toStatus)}}</b><small>{{item.occurredAt | date:'medium'}}</small></div><p class="empty" *ngIf="!loadingBilling && !history?.content?.length">No subscription changes yet.</p></section>
-    </ng-template>
+      <!-- ============================== administrator -->
+      <ng-container *ngIf="isAdmin">
+        <section class="sheet" aria-labelledby="plans-title">
+          <div class="sheet-head"><h2 id="plans-title">Plans</h2></div>
+          <div class="table-wrap">
+            <table><thead><tr><th>Plan</th><th>For</th><th class="num">Price</th><th>Period</th><th>Trial</th><th>Status</th><th></th></tr></thead>
+              <tbody>
+                <tr *ngFor="let plan of plans" [style.background]="plan.id === editingPlanId ? 'var(--leaf-2)' : null">
+                  <td><div class="cell-title">{{ plan.displayName }}</div><small>{{ plan.planCode }}</small></td>
+                  <td>{{ plan.audience === 'RECRUITER' ? 'Recruiters' : 'Candidates' }}</td>
+                  <td class="num">{{ plan.price | number:'1.0-2' }} {{ plan.currency }}</td>
+                  <td>{{ periodLabel(plan.billingPeriodDays) }}</td>
+                  <td>{{ plan.trialDays ? plan.trialDays + ' days' : 'None' }}</td>
+                  <td><span class="status" [ngClass]="plan.active ? 'ok' : ''">{{ plan.active ? 'Offered' : 'Hidden' }}</span></td>
+                  <td><button class="btn btn-sm" type="button" (click)="editPlan(plan)">Edit</button></td>
+                </tr>
+              </tbody></table>
+          </div>
+        </section>
+
+        <section class="sheet" aria-labelledby="plan-form-title">
+          <div class="sheet-head"><h2 id="plan-form-title">{{ editingPlanId ? 'Edit plan' : 'New plan' }}</h2></div>
+          <form class="sheet-body form" [formGroup]="planForm" (ngSubmit)="createPlan()">
+            <div class="form-grid">
+              <label class="field"><span>Name</span><input formControlName="displayName" placeholder="e.g. Recruiter Pro"></label>
+              <label class="field"><span>Code</span><input formControlName="planCode" placeholder="RECRUITER_PRO"><small class="hint">Used in billing records. Avoid changing it once in use.</small></label>
+              <label class="field"><span>For</span><select formControlName="audience"><option value="CANDIDATE">Candidates</option><option value="RECRUITER">Recruiters</option></select></label>
+              <label class="field"><span>Price</span><input type="number" min="0" step="0.01" formControlName="price"></label>
+              <label class="field"><span>Currency</span><input formControlName="currency" maxlength="3"></label>
+              <label class="field"><span>Billing period (days)</span><input type="number" min="1" max="366" formControlName="billingPeriodDays"></label>
+              <label class="field"><span>Free trial (days)</span><input type="number" min="0" max="90" formControlName="trialDays"></label>
+              <label class="check" style="align-self:end;min-height:42px"><input type="checkbox" formControlName="active">Offer this plan</label>
+              <label class="field full"><span>Description</span><input formControlName="description"></label>
+              <label class="field full"><span>Features</span><input formControlName="features" placeholder="Unlimited applications, CV checks, Priority support"><small class="hint">Separate features with commas.</small></label>
+            </div>
+            <div class="row end">
+              <button class="btn" type="button" *ngIf="editingPlanId" (click)="cancelEdit()">Cancel</button>
+              <button class="btn btn-primary" type="submit" [disabled]="saving || planForm.invalid">{{ editingPlanId ? 'Save plan' : 'Create plan' }}</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="sheet" aria-labelledby="company-subs-title">
+          <div class="sheet-head"><div><h2 id="company-subs-title">Company subscriptions</h2><p>Change a recruiter's plan, status or end date.</p></div></div>
+          <div class="table-wrap" *ngIf="companySubscriptions?.content?.length; else noCompanySubs">
+            <table><thead><tr><th>Company</th><th>Plan</th><th>Status</th><th>Ends</th><th></th></tr></thead>
+              <tbody>
+                <tr *ngFor="let item of companySubscriptions!.content">
+                  <td><div class="cell-title">{{ businessName(item.ownerId) }}</div><small>{{ ownerName(item.ownerId) }}</small></td>
+                  <td><select [(ngModel)]="companyPlanSelection[item.id]" [ngModelOptions]="{standalone: true}" style="min-width:150px">
+                    <option *ngFor="let p of plansForSubscription(item)" [value]="p.planCode">{{ p.displayName }}</option></select></td>
+                  <td><select [(ngModel)]="companyStatusSelection[item.id]" [ngModelOptions]="{standalone: true}">
+                    <option *ngFor="let s of ['TRIALING','ACTIVE','PAST_DUE','SUSPENDED','CANCELLED','EXPIRED']" [value]="s">{{ label(s) }}</option></select></td>
+                  <td><input type="date" [(ngModel)]="companyEndDateSelection[item.id]" [ngModelOptions]="{standalone: true}"></td>
+                  <td><button class="btn btn-sm" type="button" (click)="saveCompanySubscription(item)" [disabled]="saving">Save</button></td>
+                </tr>
+              </tbody></table>
+          </div>
+          <ng-template #noCompanySubs><div class="sheet-body"><p class="muted">{{ loadingCompany ? 'Loading…' : 'No recruiter subscriptions yet.' }}</p></div></ng-template>
+        </section>
+      </ng-container>
+    </div>
   `
 })
 export class SubscriptionsComponent implements OnInit {
@@ -104,7 +169,7 @@ export class SubscriptionsComponent implements OnInit {
   planForm = this.fb.nonNullable.group({
     planCode: ['', Validators.required], displayName: ['', Validators.required], description: [''],
     audience: ['CANDIDATE' as SubscriptionAudience, Validators.required], price: [0, [Validators.required, Validators.min(0)]],
-    currency: ['USD', Validators.required], billingPeriodDays: [30, [Validators.required, Validators.min(1), Validators.max(366)]],
+    currency: ['TND', Validators.required], billingPeriodDays: [30, [Validators.required, Validators.min(1), Validators.max(366)]],
     trialDays: [0, [Validators.min(0), Validators.max(90)]], features: [''], active: [true]
   });
 
@@ -180,7 +245,7 @@ export class SubscriptionsComponent implements OnInit {
   cancelEdit() {
     this.editingPlanId = null;
     this.planForm.reset({planCode: '', displayName: '', description: '', audience: 'CANDIDATE', price: 0,
-      currency: 'USD', billingPeriodDays: 30, trialDays: 0, features: '', active: true});
+      currency: 'TND', billingPeriodDays: 30, trialDays: 0, features: '', active: true});
   }
   saveCompanySubscription(item: Subscription) {
     if (this.saving) return;
@@ -207,5 +272,7 @@ export class SubscriptionsComponent implements OnInit {
     this.saving = true; this.error = ''; this.message = '';
     action().subscribe({next: value => { this.current = value; this.message = success; this.saving = false; this.loadBilling(); }, error: error => { this.fail(error); this.saving = false; }});
   }
+  label(status?: string | null) { return statusLabel(status); }
+  tone(status?: string | null) { return statusTone(status); }
   private fail(error: unknown) { this.error = apiError(error, 'Subscription request failed.'); }
 }

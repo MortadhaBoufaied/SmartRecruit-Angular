@@ -50,7 +50,6 @@ export class NotificationApiService {
   }
 }
 
-/** Keep legacy `content` field alive for older templates while the server speaks `message`. */
 function mapNotification(n: Notification): Notification {
-  return {...n, content: n.content ?? n.message};
+  return n;
 }

@@ -1,73 +1,148 @@
-import { CommonModule } from '@angular/common';
-import { Component, OnInit } from '@angular/core';
-import { RouterLink } from '@angular/router';
-import { catchError, of } from 'rxjs';
-import { apiError } from '../../core/api-error';
-import { Application, Job } from '../../models/api.models';
-import { RecruitmentApiService } from '../../services/recruitment-api.service';
+import {CommonModule} from '@angular/common';
+import {Component, OnInit} from '@angular/core';
+import {ActivatedRoute, Router, RouterLink} from '@angular/router';
+import {catchError, forkJoin, of} from 'rxjs';
+import {apiError} from '../../core/api-error';
+import {Application, Interview} from '../../models/api.models';
+import {InterviewApiService} from '../../services/interview-api.service';
+import {RecruitmentApiService} from '../../services/recruitment-api.service';
+import {IconComponent} from '../../shared/icon.component';
+import {ago, dateOnly, dateTime, initials, statusLabel} from '../../shared/labels';
+import {StageTrackComponent} from '../../shared/stage-track.component';
+import {StatusComponent} from '../../shared/status.component';
 
-type ApplicationFilter = 'ALL' | 'ACTIVE' | 'COMPLETE';
+type Filter = 'ACTIVE' | 'CLOSED' | 'ALL';
+const ACTIVE = ['PENDING', 'REVIEWING', 'INTERVIEW'];
 
 @Component({
   standalone: true,
-  imports: [CommonModule, RouterLink],
+  imports: [CommonModule, RouterLink, IconComponent, StatusComponent, StageTrackComponent],
   template: `
-    <div class="page-intro"><span class="page-kicker">YOUR SEARCH</span><h1>Applications, all in one place.</h1><p>Follow each role from submission through the latest update.</p></div>
-    <div class="application-summary"><div><strong>{{items.length}}</strong><span>All applications</span></div><div><strong>{{activeCount}}</strong><span>In progress</span></div><div><strong>{{completeCount}}</strong><span>Completed</span></div></div>
-    <div class="application-toolbar"><div class="tabs" role="tablist" aria-label="Filter applications"><button type="button" *ngFor="let filter of filters" [class.active]="activeFilter===filter.value" [attr.aria-selected]="activeFilter===filter.value" role="tab" (click)="activeFilter=filter.value">{{filter.label}} <span>{{count(filter.value)}}</span></button></div><a class="button primary" routerLink="/jobs">Find more roles <span aria-hidden="true">→</span></a></div>
-    <div class="alert-error" *ngIf="error" role="alert"><span>{{error}}</span><button class="secondary" type="button" (click)="load()">Try again</button></div>
-    <div class="state" *ngIf="loading"><span class="loading-dots" aria-hidden="true"></span>Loading your applications…</div>
-    <div class="empty-state" *ngIf="!loading && !error && !items.length"><div class="empty-illustration" aria-hidden="true">↗</div><h3>Your next opportunity is out there</h3><p>When you apply, your application and its latest status will appear here.</p><a class="button primary" routerLink="/jobs">Explore open roles</a></div>
-    <div class="empty-state compact-empty" *ngIf="!loading && items.length && !visibleItems.length"><h3>No {{activeFilter==='ACTIVE'?'in-progress':'completed'}} applications</h3><p>Choose another filter to see the rest of your applications.</p></div>
-    <div class="timeline application-timeline" *ngIf="!loading && visibleItems.length">
-      <article class="application-timeline-card" *ngFor="let application of visibleItems; trackBy: trackApplication">
-        <i class="timeline-marker" [ngClass]="statusClass(application.status)" aria-hidden="true"></i>
-        <div class="timeline-content">
-          <div class="application-line-top"><span class="pill" [ngClass]="statusClass(application.status)">{{statusLabel(application.status)}}</span><small>Submitted {{application.createdAt | date:'mediumDate'}}</small></div>
-          <h2>{{application.jobTitle || jobTitles[application.jobId] || 'Role ' + application.jobId.slice(0,8)}}</h2>
-          <p class="application-reference">Reference {{application.id.slice(0,8)}} <span>·</span> Last updated {{application.updatedAt | date:'mediumDate'}}</p>
-          <p class="application-message" *ngIf="application.message">{{application.message}}</p>
-          <div class="status-explainer" [ngSwitch]="application.status">
-            <p *ngSwitchCase="'PENDING'">Your application has been submitted and is waiting for the hiring team.</p>
-            <p *ngSwitchCase="'REVIEWING'">The hiring team is reviewing your application.</p>
-            <p *ngSwitchCase="'INTERVIEW'">The team would like to continue the conversation. Check your interviews and notifications for details.</p>
-            <p *ngSwitchCase="'HIRED'">Congratulations. The hiring team marked this application as hired.</p>
-            <p *ngSwitchCase="'REJECTED'">The hiring team has closed this application. You can keep exploring other roles.</p>
-            <p *ngSwitchCase="'UNAVAILABLE'">This role is no longer available.</p>
-            <p *ngSwitchDefault>Your application status has been updated.</p>
+    <div class="page">
+      <div class="page-head">
+        <div><h1>My applications</h1><p>Where each application stands, and what happens next.</p></div>
+        <a class="btn" routerLink="/jobs"><sr-icon name="search" />Find more jobs</a>
+      </div>
+
+      <div class="alert error" role="alert" *ngIf="error"><p>{{ error }}</p><button class="btn btn-sm" (click)="load()">Try again</button></div>
+
+      <div class="tabs" role="tablist" aria-label="Filter applications">
+        <button role="tab" *ngFor="let f of filters" [attr.aria-selected]="filter === f.value" (click)="filter = f.value">
+          {{ f.label }}<span class="count">{{ count(f.value) }}</span></button>
+      </div>
+
+      <div class="sheet" *ngIf="loading"><div class="sheet-pad stack"><div class="skeleton block" *ngFor="let s of [1,2,3]"></div></div></div>
+
+      <div class="grid aside" *ngIf="!loading && items.length">
+        <section class="sheet" aria-label="Applications">
+          <div class="list" *ngIf="visible.length; else noneHere">
+            <button type="button" class="item" *ngFor="let app of visible; trackBy: track" [class.selected]="app.id === selected?.id"
+                    (click)="select(app)" [attr.aria-pressed]="app.id === selected?.id">
+              <span class="logo" style="width:40px;height:40px;font-size:.9rem" aria-hidden="true">{{ initials(app.businessName || app.jobTitle) }}</span>
+              <div class="item-main"><h3>{{ app.jobTitle || 'Role' }}</h3><small>{{ app.businessName }}{{ app.businessName ? ' · ' : '' }}{{ ago(app.updatedAt || app.createdAt) }}</small></div>
+              <sr-status [value]="app.status" />
+            </button>
           </div>
-          <a class="text-link" *ngIf="application.status==='INTERVIEW'" routerLink="/interviews">View interviews and schedule <span aria-hidden="true">→</span></a>
-        </div>
-      </article>
+          <ng-template #noneHere><div class="empty"><p>{{ filter === 'ACTIVE' ? 'Nothing in progress right now.' : 'No closed applications.' }}</p></div></ng-template>
+        </section>
+
+        <section class="sheet" *ngIf="selected as app" aria-live="polite" style="position:sticky;top:76px">
+          <div class="sheet-pad stack" style="gap:16px">
+            <div class="stack tight">
+              <h2>{{ app.jobTitle || 'Role' }}</h2>
+              <p class="muted">{{ app.businessName }}</p>
+            </div>
+            <sr-stage-track [status]="app.status" />
+            <p>{{ explain(app) }}</p>
+
+            <div class="well stack tight" *ngIf="interviewFor(app) as i">
+              <strong>{{ i.status === 'SCHEDULED' ? 'Interview booked' : 'Interview ' + statusLabel(i.status).toLowerCase() }}</strong>
+              <span class="small"><sr-icon name="calendar" /> {{ dateTime(i.scheduledAt) }} · {{ i.durationMinutes }} min</span>
+              <div class="row" style="margin-top:6px" *ngIf="i.status === 'SCHEDULED'">
+                <a class="btn btn-primary btn-sm" [href]="i.externalMeetingUrl" target="_blank" rel="noopener"><sr-icon name="video" />Meeting link</a>
+                <a class="btn btn-sm" routerLink="/interviews">Manage</a>
+              </div>
+            </div>
+
+            <div class="stack tight" *ngIf="app.message">
+              <span class="label">Your message</span>
+              <blockquote class="quote">{{ app.message }}</blockquote>
+            </div>
+
+            <div class="meta" style="display:grid;gap:4px">
+              <span>Applied on {{ dateOnly(app.createdAt) }}</span>
+              <span *ngIf="app.updatedAt && app.updatedAt !== app.createdAt">Last update {{ ago(app.updatedAt) }}</span>
+            </div>
+            <a class="btn" *ngIf="app.status !== 'UNAVAILABLE'" [routerLink]="['/jobs', app.jobId]">View the job post</a>
+          </div>
+        </section>
+      </div>
+
+      <div class="sheet empty" *ngIf="!loading && !error && !items.length">
+        <span class="empty-mark"><sr-icon name="inbox" /></span>
+        <h3>You haven't applied yet</h3>
+        <p>Find a role you like and apply with your CV. Every step will show up here.</p>
+        <a class="btn btn-primary" routerLink="/jobs">Browse open roles</a>
+      </div>
     </div>
   `
 })
 export class ApplicationsComponent implements OnInit {
-  readonly filters: {value: ApplicationFilter; label: string}[] = [{value:'ALL',label:'All'}, {value:'ACTIVE',label:'In progress'}, {value:'COMPLETE',label:'Completed'}];
+  readonly ago = ago; readonly dateTime = dateTime; readonly dateOnly = dateOnly; readonly initials = initials; readonly statusLabel = statusLabel;
+  readonly filters: {value: Filter; label: string}[] = [{value: 'ACTIVE', label: 'In progress'}, {value: 'CLOSED', label: 'Closed'}, {value: 'ALL', label: 'All'}];
   items: Application[] = [];
-  jobTitles: Record<string, string> = {};
+  interviews: Interview[] = [];
+  selected: Application | null = null;
+  filter: Filter = 'ACTIVE';
   loading = true;
   error = '';
-  activeFilter: ApplicationFilter = 'ALL';
-  constructor(private readonly api: RecruitmentApiService) {}
+
+  constructor(private readonly api: RecruitmentApiService, private readonly interviewApi: InterviewApiService,
+              private readonly route: ActivatedRoute, private readonly router: Router) {}
+
   ngOnInit() { this.load(); }
 
-  get activeCount() { return this.items.filter(item => ['PENDING','REVIEWING','INTERVIEW'].includes(item.status)).length; }
-  get completeCount() { return this.items.length - this.activeCount; }
-  get visibleItems() { return this.items.filter(item => this.activeFilter === 'ALL' || (this.activeFilter === 'ACTIVE' ? ['PENDING','REVIEWING','INTERVIEW'].includes(item.status) : ['HIRED','REJECTED','UNAVAILABLE'].includes(item.status))); }
-  count(filter: ApplicationFilter) { return filter === 'ALL' ? this.items.length : filter === 'ACTIVE' ? this.activeCount : this.completeCount; }
-  trackApplication(_: number, item: Application) { return item.id; }
-  statusLabel(status: string) { return status.charAt(0) + status.slice(1).toLowerCase(); }
-  statusClass(status: string) { return status === 'HIRED' ? 'success' : status === 'REJECTED' || status === 'UNAVAILABLE' ? 'neutral' : status === 'INTERVIEW' ? 'warning' : ''; }
+  get visible() {
+    return this.items.filter(a => this.filter === 'ALL' || (this.filter === 'ACTIVE') === ACTIVE.includes(a.status));
+  }
+  count(filter: Filter) {
+    return filter === 'ALL' ? this.items.length : this.items.filter(a => (filter === 'ACTIVE') === ACTIVE.includes(a.status)).length;
+  }
+  track(_: number, a: Application) { return a.id; }
+  interviewFor(app: Application) {
+    return this.interviews.filter(i => i.applicationId === app.id).sort((a, b) => b.scheduledAt.localeCompare(a.scheduledAt))[0];
+  }
+
+  explain(app: Application) {
+    switch (app.status) {
+      case 'PENDING': return 'Your application was received. The recruiter has not opened it yet.';
+      case 'REVIEWING': return 'The recruiter is reviewing your CV and message.';
+      case 'INTERVIEW': return 'You are at the interview stage. Interview details appear below once booked.';
+      case 'HIRED': return 'Congratulations, you got the job. The company will contact you about next steps.';
+      case 'REJECTED': return 'The company decided not to move forward this time. Other roles may suit you better.';
+      default: return 'The company removed this role. Your application history is kept.';
+    }
+  }
+
+  select(app: Application) {
+    this.selected = app;
+    void this.router.navigate([], {relativeTo: this.route, queryParams: {id: app.id}, replaceUrl: true});
+  }
 
   load() {
     this.loading = true; this.error = '';
-    this.api.candidateApplications().subscribe({
-      next: items => {
-        this.items = [...items].sort((a,b) => new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime());
+    forkJoin({
+      apps: this.api.candidateApplications(),
+      interviews: this.interviewApi.candidate().pipe(catchError(() => of([] as Interview[])))
+    }).subscribe({
+      next: ({apps, interviews}) => {
+        this.items = [...apps].sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt));
+        this.interviews = interviews;
+        const wanted = this.route.snapshot.queryParamMap.get('id');
+        this.selected = this.items.find(a => a.id === wanted) ?? this.items.find(a => ACTIVE.includes(a.status)) ?? this.items[0] ?? null;
+        if (this.selected && !ACTIVE.includes(this.selected.status)) this.filter = 'ALL';
+        if (!this.items.some(a => ACTIVE.includes(a.status))) this.filter = 'ALL';
         this.loading = false;
-        const ids = [...new Set(items.filter(item => !item.jobTitle).map(item => item.jobId))].filter(id => !this.jobTitles[id]);
-        for (const id of ids) this.api.job(id).pipe(catchError(() => of(null))).subscribe((job: Job | null) => { if (job) this.jobTitles = {...this.jobTitles, [id]: job.title}; });
       },
       error: error => { this.error = apiError(error, 'Your applications could not be loaded.'); this.loading = false; }
     });

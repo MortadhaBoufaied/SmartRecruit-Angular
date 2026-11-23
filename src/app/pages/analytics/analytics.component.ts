@@ -1,66 +1,86 @@
 import {CommonModule} from '@angular/common';
 import {Component, OnInit} from '@angular/core';
+import {RouterLink} from '@angular/router';
 import {apiError} from '../../core/api-error';
-import {AnalyticsOverview, ApplicationMetric, OfferMetric} from '../../models/api.models';
+import {ApiStatusService} from '../../core/api-status.service';
+import {AnalyticsOverview, OfferMetric} from '../../models/api.models';
 import {AnalyticsApiService} from '../../services/analytics-api.service';
+import {IconComponent} from '../../shared/icon.component';
+import {ago, saveBlob, statusLabel} from '../../shared/labels';
+import {StatusComponent} from '../../shared/status.component';
+
+const FUNNEL = ['PENDING', 'REVIEWING', 'INTERVIEW', 'HIRED', 'REJECTED'];
 
 @Component({
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, RouterLink, IconComponent, StatusComponent],
   template: `
-    <div class="page-head">
-      <div><span class="eyebrow">ANALYTICS</span><h1>Recruitment performance</h1>
-        <p class="muted" *ngIf="overview">Updated {{overview.generatedAt | date:'medium'}}</p></div>
-      <button class="primary" (click)="exportPdf()" [disabled]="exporting || loading || !overview">{{exporting ? 'Preparing report…' : '↓ Export PDF'}}</button>
+    <div class="page">
+      <div class="page-head">
+        <div><h1>Analytics</h1><p>How your roles perform and where candidates are in your hiring process.</p></div>
+        <button class="btn" type="button" (click)="exportPdf()" [disabled]="exporting || !overview"><sr-icon name="download" />{{ exporting ? 'Preparing…' : 'Download PDF report' }}</button>
+      </div>
+      <div class="alert error" role="alert" *ngIf="error"><p>{{ error }}</p><button class="btn btn-sm" (click)="load()">Try again</button></div>
+      <div class="figures" *ngIf="loading"><div class="figure" *ngFor="let s of [1,2,3,4,5]"><div class="skeleton line" style="height:26px;width:50%"></div></div></div>
+
+      <ng-container *ngIf="!loading && overview as o">
+        <div class="figures">
+          <div class="figure"><b>{{ o.publishedJobs }}</b><span>Open roles</span></div>
+          <div class="figure"><b>{{ o.applications }}</b><span>Applications</span></div>
+          <div class="figure"><b>{{ o.interviews }}</b><span>Interviews</span></div>
+          <div class="figure accent"><b>{{ o.hires }}</b><span>Hires</span></div>
+          <div class="figure"><b>{{ rate(o) }}</b><span>Applications that led to a hire</span></div>
+        </div>
+
+        <div class="grid two" style="align-items:start">
+          <section class="sheet" aria-labelledby="funnel-title">
+            <div class="sheet-head"><div><h2 id="funnel-title">Hiring stages</h2><p>Where your applications are right now.</p></div></div>
+            <div class="sheet-body bars" *ngIf="o.applications; else noData">
+              <div class="bar-row" *ngFor="let s of funnel">
+                <span>{{ label(s) }}</span>
+                <div class="bar" role="img" [attr.aria-label]="label(s) + ': ' + count(o, s)"><b [style.width.%]="share(o, s)" [style.background]="s === 'HIRED' ? 'var(--saffron)' : s === 'REJECTED' ? 'var(--line-strong)' : null"></b></div>
+                <span class="num">{{ count(o, s) }}</span>
+              </div>
+            </div>
+          </section>
+
+          <section class="sheet" aria-labelledby="roles-title">
+            <div class="sheet-head"><div><h2 id="roles-title">Applications per role</h2><p>Your roles with the most interest first.</p></div></div>
+            <div class="table-wrap" *ngIf="offers.length; else noData">
+              <table><thead><tr><th>Role</th><th>Status</th><th class="num">Applicants</th><th>Last activity</th></tr></thead>
+                <tbody><tr *ngFor="let offer of sortedOffers">
+                  <td class="cell-title"><a routerLink="/recruiter" [queryParams]="{job: offer.jobId}" style="color:inherit">{{ offer.title }}</a></td>
+                  <td><sr-status [value]="offer.status === 'PUBLISHED' ? 'OPEN' : offer.status" /></td>
+                  <td class="num">{{ offer.applications }}</td>
+                  <td><small>{{ ago(offer.lastActivityAt) }}</small></td></tr></tbody></table>
+            </div>
+          </section>
+        </div>
+        <small>Updated {{ ago(o.generatedAt) }}. Figures follow events as they happen, so a change can take a few seconds to appear.</small>
+      </ng-container>
+
+      <ng-template #noData><div class="sheet-body"><p class="muted">No data yet. Figures appear as candidates apply to your roles.</p></div></ng-template>
     </div>
-    <div class="auth-message error" role="alert" *ngIf="error"><span>{{error}}</span><button class="secondary" type="button" *ngIf="!overview" (click)="load()">Try again</button></div>
-    <div class="auth-message success" role="status" *ngIf="message">{{message}}</div>
-    <div class="state" *ngIf="loading">Loading analytics…</div>
-    <ng-container *ngIf="!loading && overview">
-      <div class="kpis">
-        <article><span class="kpi-label">Published offers</span><b class="kpi-value">{{overview.publishedJobs | number}}</b><span class="kpi-note">Currently open</span></article>
-        <article><span class="kpi-label">Applications</span><b class="kpi-value">{{overview.applications | number}}</b><span class="kpi-note">Across your roles</span></article>
-        <article><span class="kpi-label">Interviews</span><b class="kpi-value">{{overview.interviews | number}}</b><span class="kpi-note">Scheduled conversations</span></article>
-        <article><span class="kpi-label">Hires</span><b class="kpi-value">{{overview.hires | number}}</b><span class="kpi-note">Successful outcomes</span></article>
-      </div>
-      <div class="split">
-        <section class="panel">
-          <h2>Application status</h2>
-          <div class="metric-row" *ngFor="let item of overview.applicationsByStatus | keyvalue">
-            <span>{{item.key}}</span><b>{{item.value}}</b>
-            <div class="metric-bar"><i [style.width.%]="percent(item.value)"></i></div>
-          </div>
-          <p class="empty" *ngIf="!statusCount">Metrics appear after recruitment events arrive.</p>
-        </section>
-        <section class="panel"><h2>Offer activity</h2><div class="metric-row"><span>Closed offers</span><b>{{overview.closedJobs}}</b></div></section>
-      </div>
-      <section class="panel table-wrap">
-        <h2>Offers</h2>
-        <table><thead><tr><th>Offer</th><th>Status</th><th>Applications</th><th>Last activity</th></tr></thead>
-          <tbody><tr *ngFor="let offer of offers"><td>{{offer.title}}</td><td>{{offer.status}}</td><td>{{offer.applications}}</td><td>{{offer.lastActivityAt | date:'mediumDate'}}</td></tr></tbody>
-        </table>
-        <p class="empty" *ngIf="!offers.length">No offer events are available yet.</p>
-      </section>
-      <section class="panel">
-        <h2>Application summary</h2>
-        <div class="metric-row" *ngFor="let item of applicationMetrics"><span>{{item.status}}</span><b>{{item.count}}</b><small>Last activity {{item.lastActivityAt | date:'mediumDate'}}</small></div>
-        <p class="empty" *ngIf="!applicationMetrics.length">No application events are available yet.</p>
-      </section>
-    </ng-container>
   `
 })
 export class AnalyticsComponent implements OnInit {
+  readonly funnel = FUNNEL;
+  readonly ago = ago;
   overview: AnalyticsOverview | null = null;
   offers: OfferMetric[] = [];
-  applicationMetrics: ApplicationMetric[] = [];
   loading = true;
   exporting = false;
   error = '';
-  message = '';
 
-  constructor(private readonly api: AnalyticsApiService) {}
+  constructor(private readonly api: AnalyticsApiService, private readonly toast: ApiStatusService) {}
 
   ngOnInit() { this.load(); }
+
+  get sortedOffers() { return [...this.offers].filter(o => o.status !== 'DELETED').sort((a, b) => b.applications - a.applications); }
+  label(status: string) { return statusLabel(status); }
+  count(o: AnalyticsOverview, status: string) { return o.applicationsByStatus?.[status] ?? 0; }
+  share(o: AnalyticsOverview, status: string) { const max = Math.max(1, ...FUNNEL.map(s => this.count(o, s))); return this.count(o, status) / max * 100; }
+  rate(o: AnalyticsOverview) { return o.applications ? `${Math.round(o.hires / o.applications * 100)}%` : '–'; }
 
   load() {
     this.loading = true; this.error = '';
@@ -69,25 +89,13 @@ export class AnalyticsComponent implements OnInit {
       error: error => { this.error = apiError(error, 'Analytics could not be loaded.'); this.loading = false; }
     });
     this.api.offers().subscribe({next: value => this.offers = value, error: () => this.offers = []});
-    this.api.applications().subscribe({next: value => this.applicationMetrics = value, error: () => this.applicationMetrics = []});
-  }
-
-  get statusCount() { return Object.keys(this.overview?.applicationsByStatus ?? {}).length; }
-  percent(value: number) {
-    const max = Math.max(...Object.values(this.overview?.applicationsByStatus ?? {}), 1);
-    return Math.min(100, value / max * 100);
   }
 
   exportPdf() {
     this.exporting = true;
     this.api.exportPdf().subscribe({
-      next: file => {
-        const url = URL.createObjectURL(file);
-        const anchor = document.createElement('a');
-        anchor.href = url; anchor.download = 'smartrecruit-analytics.pdf'; anchor.click();
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000); this.exporting = false; this.message = 'Your PDF report is ready.';
-      },
-      error: error => { this.error = apiError(error, 'The report could not be exported.'); this.exporting = false; }
+      next: file => { saveBlob(file, `smartrecruit-report-${new Date().toISOString().slice(0, 10)}.pdf`); this.exporting = false; this.toast.show('Report downloaded.'); },
+      error: error => { this.error = apiError(error, 'The report could not be created.'); this.exporting = false; }
     });
   }
 }

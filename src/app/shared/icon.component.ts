@@ -1,0 +1,49 @@
+import {ChangeDetectionStrategy, Component, Input} from '@angular/core';
+
+/** Stroke icons drawn for SmartRecruit (24px grid, inherit currentColor). */
+const PATHS: Record<string, string> = {
+  home: 'M4 11l8-7 8 7M6 9.5V20h12V9.5',
+  search: 'M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14zM20 20l-4-4',
+  file: 'M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6',
+  inbox: 'M4 13l2.5-8h11L20 13v6H4zM4 13h5l1 2h4l1-2h5',
+  briefcase: 'M4 8h16v11H4zM9 8V5h6v3M4 13h16',
+  chart: 'M5 20V10M12 20V4M19 20v-7',
+  calendar: 'M5 5h14v15H5zM5 10h14M9 3v4M15 3v4',
+  card: 'M3 6h18v12H3zM3 10h18M7 15h4',
+  bell: 'M6 16V11a6 6 0 1 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0',
+  user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 20a7 7 0 0 1 14 0',
+  shield: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',
+  users: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 6.5M18 14a6 6 0 0 1 3.5 6',
+  building: 'M5 21V4h9v17M14 9h5v12M8 8h3M8 12h3M8 16h3M3 21h18',
+  pin: 'M12 21s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12zM12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+  clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
+  video: 'M3 7h12v10H3zM15 10l6-3v10l-6-3',
+  plus: 'M12 5v14M5 12h14',
+  check: 'M5 12.5l4.5 4.5L19 7',
+  x: 'M6 6l12 12M18 6L6 18',
+  menu: 'M4 7h16M4 12h16M4 17h16',
+  logout: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10',
+  upload: 'M12 16V4M7 9l5-5 5 5M5 20h14',
+  download: 'M12 4v12M7 11l5 5 5-5M5 20h14',
+  trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
+  edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
+  spark: 'M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z',
+  back: 'M15 5l-7 7 7 7',
+  external: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
+  mail: 'M3 6h18v12H3zM3 7l9 6 9-6',
+  globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9S9.5 5.5 12 3z',
+  filter: 'M4 5h16l-6 8v6l-4-2v-4z',
+  refresh: 'M20 11a8 8 0 0 0-14-5L4 8M4 4v4h4M4 13a8 8 0 0 0 14 5l2-2M20 20v-4h-4'
+};
+
+@Component({
+  selector: 'sr-icon',
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path [attr.d]="d"/></svg>`,
+  styles: [':host{display:inline-flex;line-height:0} svg{width:var(--icon-size,18px);height:var(--icon-size,18px);stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}']
+})
+export class IconComponent {
+  @Input({required: true}) name = 'home';
+  get d() { return PATHS[this.name] ?? PATHS['home']; }
+}

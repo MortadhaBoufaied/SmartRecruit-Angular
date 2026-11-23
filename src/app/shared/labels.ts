@@ -1,0 +1,106 @@
+/** Shared wording and status styling so every screen names things the same way. */
+
+export type Tone = 'ok' | 'wait' | 'info' | 'plum' | 'bad' | '';
+
+const STATUS: Record<string, [string, Tone]> = {
+  // applications
+  PENDING: ['Applied', 'wait'],
+  REVIEWING: ['In review', 'info'],
+  INTERVIEW: ['Interview stage', 'plum'],
+  HIRED: ['Hired', 'ok'],
+  REJECTED: ['Not selected', 'bad'],
+  UNAVAILABLE: ['Role removed', ''],
+  // jobs & businesses
+  OPEN: ['Open', 'ok'],
+  CLOSED: ['Closed', ''],
+  DELETED: ['Deleted', ''],
+  ACTIVE: ['Active', 'ok'],
+  INACTIVE: ['Inactive', ''],
+  // users
+  APPROVED: ['Approved', 'ok'],
+  // interviews
+  SCHEDULED: ['Scheduled', 'wait'],
+  DONE: ['Completed', 'ok'],
+  CANCELLED: ['Cancelled', 'bad'],
+  // subscriptions & invoices
+  TRIALING: ['Trial', 'info'],
+  PAST_DUE: ['Payment due', 'bad'],
+  EXPIRED: ['Expired', ''],
+  SUSPENDED: ['Suspended', 'bad'],
+  PAID: ['Paid', 'ok'],
+  FAILED: ['Failed', 'bad'],
+  VOID: ['Void', '']
+};
+
+export function statusLabel(status?: string | null): string {
+  if (!status) return 'Unknown';
+  return STATUS[status]?.[0] ?? status.charAt(0) + status.slice(1).toLowerCase().replace(/_/g, ' ');
+}
+
+export function statusTone(status?: string | null): Tone {
+  return (status && STATUS[status]?.[1]) || '';
+}
+
+/** User account status reads differently for recruiters awaiting review. */
+export function accountLabel(status?: string | null, role?: string | null): string {
+  if (status === 'PENDING') return role === 'RECRUITER' ? 'Awaiting review' : 'Pending';
+  if (status === 'REJECTED') return 'Rejected';
+  if (status === 'INACTIVE') return 'Blocked';
+  return statusLabel(status);
+}
+
+export const CONTRACT_TYPES = ['Full-time', 'Part-time', 'Contract', 'Internship', 'Freelance'];
+
+export function roleLabel(role?: string | null): string {
+  return role === 'PLATFORM_ADMINISTRATOR' ? 'Platform admin' : role === 'RECRUITER' ? 'Recruiter' : 'Candidate';
+}
+
+export function initials(name?: string | null): string {
+  return (name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0].toUpperCase()).join('') || '?';
+}
+
+/** "today", "yesterday", "3 days ago", "12 Nov" */
+export function ago(iso?: string | null): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  const days = Math.floor((Date.now() - date.getTime()) / 86400000);
+  if (days <= 0) {
+    const hours = Math.floor((Date.now() - date.getTime()) / 3600000);
+    if (hours <= 0) return 'just now';
+    return hours === 1 ? '1 hour ago' : `${hours} hours ago`;
+  }
+  if (days === 1) return 'yesterday';
+  if (days < 7) return `${days} days ago`;
+  return date.toLocaleDateString('en-GB', {day: 'numeric', month: 'short'});
+}
+
+export function dateTime(iso?: string | null): string {
+  if (!iso) return '';
+  return new Date(iso).toLocaleString('en-GB', {weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'});
+}
+
+export function dateOnly(iso?: string | null): string {
+  if (!iso) return '';
+  return new Date(iso).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', year: 'numeric'});
+}
+
+export function money(amount?: number | null, currency = 'TND'): string {
+  if (amount == null) return '';
+  try {
+    return new Intl.NumberFormat('en-GB', {style: 'currency', currency, maximumFractionDigits: amount % 1 ? 2 : 0}).format(amount);
+  } catch {
+    return `${amount} ${currency}`;
+  }
+}
+
+/** Saves a blob (PDF export, CV download) under a file name. */
+export function saveBlob(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}

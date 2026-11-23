@@ -2,105 +2,149 @@ import {CommonModule} from '@angular/common';
 import {Component, OnInit} from '@angular/core';
 import {NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet} from '@angular/router';
 import {filter} from 'rxjs';
-import {NotificationApiService} from '../services/notification-api.service';
 import {AuthService} from '../core/auth.service';
+import {NotificationApiService} from '../services/notification-api.service';
+import {IconComponent} from '../shared/icon.component';
+import {initials, roleLabel} from '../shared/labels';
+
+interface NavItem { label: string; link: string; icon: string; exact?: boolean; badge?: boolean; }
 
 @Component({
   selector: 'sr-shell',
   standalone: true,
-  imports: [CommonModule, RouterOutlet, RouterLink, RouterLinkActive],
+  imports: [CommonModule, RouterOutlet, RouterLink, RouterLinkActive, IconComponent],
   template: `
-    <div class="app" [class.no-sidebar]="!auth.authenticated()">
-      <a class="skip-link" href="#main-content">Skip to main content</a>
-      <aside *ngIf="auth.authenticated()" aria-label="Main navigation">
-        <a class="brand" [routerLink]="isAdmin ? '/admin' : '/dashboard'" aria-label="SmartRecruit workspace home">
-          <i class="brand-mark" aria-hidden="true">SR</i>
-          <span class="brand-copy"><span class="brand-name">SmartRecruit</span><small class="brand-caption">Hiring, made clearer</small></span>
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <!-- visitors: public header only -->
+    <ng-container *ngIf="!auth.authenticated(); else workspace">
+      <header class="public-bar">
+        <a class="brand" routerLink="/jobs" aria-label="SmartRecruit job board">
+          <span class="brand-mark" aria-hidden="true">S<i></i></span><span class="brand-name">SmartRecruit</span>
         </a>
+        <span class="spacer"></span>
+        <a class="btn btn-quiet" routerLink="/login">Sign in</a>
+        <a class="btn btn-primary" routerLink="/login" [queryParams]="{mode: 'signup'}">Create account</a>
+      </header>
+      <main id="main"><router-outlet /></main>
+    </ng-container>
 
-        <ng-container *ngIf="!isAdmin">
-          <div class="sidebar-label">Workspace</div>
-          <nav aria-label="Workspace">
-            <a routerLink="/dashboard" routerLinkActive="active" [routerLinkActiveOptions]="{exact:true}"><span class="nav-icon" aria-hidden="true">⌂</span>Overview</a>
-            <a routerLink="/jobs" routerLinkActive="active"><span class="nav-icon" aria-hidden="true">⌕</span>Find opportunities</a>
-            <ng-container *ngIf="auth.hasRole('CANDIDATE')">
-              <a routerLink="/cvs" routerLinkActive="active"><span class="nav-icon" aria-hidden="true">✦</span>CV Studio</a>
-              <a routerLink="/applications" routerLinkActive="active"><span class="nav-icon" aria-hidden="true">▤</span>My applications</a>
-            </ng-container>
-            <ng-container *ngIf="auth.hasRole('RECRUITER')">
-              <a routerLink="/recruiter" routerLinkActive="active"><span class="nav-icon" aria-hidden="true">▦</span>Recruiter workspace</a>
-              <a routerLink="/analytics" routerLinkActive="active"><span class="nav-icon" aria-hidden="true">↗</span>Analytics</a>
-            </ng-container>
-            <a routerLink="/interviews" routerLinkActive="active"><span class="nav-icon" aria-hidden="true">◷</span>Interviews</a>
+    <ng-template #workspace>
+      <div class="app" [class.nav-open]="navOpen" (keydown.escape)="navOpen = false">
+        <aside class="sidebar" id="sidebar" aria-label="Main navigation">
+          <a class="brand" [routerLink]="auth.home()" (click)="navOpen = false">
+            <span class="brand-mark" aria-hidden="true">S<i></i></span><span class="brand-name">SmartRecruit</span>
+          </a>
+          <nav class="nav-group" *ngFor="let group of groups; trackBy: trackTitle" [attr.aria-label]="group.title">
+            <div class="nav-title">{{ group.title }}</div>
+            <a class="nav-link" *ngFor="let item of group.items; trackBy: trackLink" [routerLink]="item.link" routerLinkActive="active"
+               [routerLinkActiveOptions]="{exact: !!item.exact}" (click)="navOpen = false">
+              <sr-icon [name]="item.icon" />{{ item.label }}
+              <span class="nav-count" *ngIf="item.badge && unread" [attr.aria-label]="unread + ' unread'">{{ unread > 99 ? '99+' : unread }}</span>
+            </a>
           </nav>
-        </ng-container>
-
-        <ng-container *ngIf="isAdmin">
-          <div class="sidebar-label">Administration</div>
-          <nav aria-label="Administration">
-            <a routerLink="/admin" routerLinkActive="active" [routerLinkActiveOptions]="{exact:true}"><span class="nav-icon" aria-hidden="true">⌂</span>Admin console</a>
-            <a routerLink="/subscriptions" routerLinkActive="active"><span class="nav-icon" aria-hidden="true">◇</span>Plans & subscriptions</a>
-            <a routerLink="/jobs" routerLinkActive="active"><span class="nav-icon" aria-hidden="true">⌕</span>Public job board</a>
-          </nav>
-        </ng-container>
-
-        <div class="sidebar-label">Account</div>
-        <nav aria-label="Account">
-          <a *ngIf="!isAdmin" routerLink="/subscriptions" routerLinkActive="active"><span class="nav-icon" aria-hidden="true">◇</span>Plans & billing</a>
-          <a routerLink="/notifications" routerLinkActive="active"><span class="nav-icon" aria-hidden="true">◉</span>Notifications<span class="nav-badge" *ngIf="unread">{{unread > 99 ? '99+' : unread}}</span></a>
-          <a routerLink="/profile" routerLinkActive="active"><span class="nav-icon" aria-hidden="true">○</span>Profile</a>
-        </nav>
-
-        <div class="sidebar-bottom">
-          <div class="sidebar-user">
-            <span class="avatar" aria-hidden="true">{{initials}}</span>
-            <span class="sidebar-user-copy"><strong>{{auth.user()?.fullName || 'SmartRecruit user'}}</strong><small>{{roleLabel}}</small></span>
+          <div class="sidebar-foot">
+            <a class="who" routerLink="/profile" (click)="navOpen = false" style="color:inherit;text-decoration:none">
+              <span class="avatar" aria-hidden="true">{{ initials }}</span>
+              <span class="who-copy"><strong>{{ auth.user()?.fullName || 'Your account' }}</strong><small>{{ role }}</small></span>
+            </a>
+            <button class="btn btn-quiet btn-sm" type="button" (click)="logout()" style="justify-content:flex-start">
+              <sr-icon name="logout" />Sign out
+            </button>
           </div>
-          <button class="signout" type="button" (click)="logout()"><span aria-hidden="true">↪</span> Sign out</button>
+        </aside>
+
+        <div class="main">
+          <header class="topbar">
+            <button class="btn btn-quiet icon-btn menu-toggle" type="button" aria-controls="sidebar"
+                    [attr.aria-expanded]="navOpen" aria-label="Open navigation" (click)="navOpen = !navOpen">
+              <sr-icon name="menu" />
+            </button>
+            <span class="spacer"></span>
+            <a class="btn btn-quiet btn-sm" *ngIf="!isAdmin" routerLink="/jobs"><sr-icon name="search" />Job board</a>
+            <a class="btn btn-quiet icon-btn" routerLink="/notifications"
+               [attr.aria-label]="unread ? unread + ' unread notifications' : 'Notifications'" style="position:relative">
+              <sr-icon name="bell" />
+              <span *ngIf="unread" style="position:absolute;top:7px;right:8px;width:8px;height:8px;border-radius:50%;background:var(--saffron)"></span>
+            </a>
+          </header>
+          <main class="content" id="main"><router-outlet /></main>
         </div>
-      </aside>
-
-      <main id="main-content" [class.no-sidebar]="!auth.authenticated()">
-        <header *ngIf="auth.authenticated()">
-          <div class="topbar-left"><strong>{{isAdmin ? 'Platform administration' : 'Your workspace'}}</strong><small>{{isAdmin ? 'Users, recruiters, businesses and plans.' : 'Everything you need for your next hiring step.'}}</small></div>
-          <div class="topbar-actions">
-            <a class="button secondary" *ngIf="!isAdmin" routerLink="/jobs"><span aria-hidden="true">⌕</span> Browse jobs</a>
-            <a class="bell" routerLink="/notifications" [attr.aria-label]="unread ? unread + ' unread notifications' : 'Notifications'" title="Notifications"><span aria-hidden="true">◉</span><b *ngIf="unread">{{unread > 99 ? '99+' : unread}}</b></a>
-            <a class="role-pill" routerLink="/profile" title="Your profile">{{roleLabel}}</a>
-          </div>
-        </header>
-        <section class="content" [class.no-sidebar]="!auth.authenticated()"><router-outlet /></section>
-      </main>
-    </div>
+      </div>
+    </ng-template>
   `
 })
 export class ShellComponent implements OnInit {
   unread = 0;
-  constructor(public auth: AuthService, private readonly router: Router, private readonly notifications: NotificationApiService) {
-    // refresh the unread badge on every page change (cheap count query)
-    this.router.events.pipe(filter(e => e instanceof NavigationEnd)).subscribe(() => this.refreshUnread());
-  }
+  navOpen = false;
 
-  refreshUnread() {
-    if (!this.auth.authenticated()) { this.unread = 0; return; }
-    this.notifications.unreadCount().subscribe({next: r => this.unread = r.unread, error: () => undefined});
+  constructor(public auth: AuthService, private readonly router: Router, private readonly notifications: NotificationApiService) {
+    this.router.events.pipe(filter(event => event instanceof NavigationEnd)).subscribe(() => this.refreshUnread());
   }
 
   ngOnInit() {
-    // Load the profile only for signed-in visitors; the public job board must work without an account.
     if (this.auth.authenticated() && !this.auth.user()) this.auth.me().subscribe({error: () => undefined});
     this.refreshUnread();
   }
 
   get isAdmin() { return this.auth.hasRole('PLATFORM_ADMINISTRATOR'); }
+  get role() { return roleLabel(this.auth.user()?.role || this.auth.roles()[0]); }
+  get initials() { return initials(this.auth.user()?.fullName || 'S R'); }
 
-  get roleLabel() {
-    const role = this.auth.user()?.role || this.auth.roles()[0];
-    return role === 'PLATFORM_ADMINISTRATOR' ? 'Platform admin' : role === 'RECRUITER' ? 'Recruiter' : 'Candidate';
+  private groupsKey = '';
+  private groupsCache: {title: string; items: NavItem[]}[] = [];
+
+  /** Cached per role: a fresh array on every change detection would re-create the links in an endless loop. */
+  get groups(): {title: string; items: NavItem[]}[] {
+    const key = this.isAdmin ? 'admin' : this.auth.hasRole('RECRUITER') ? 'recruiter' : 'candidate';
+    if (key !== this.groupsKey) { this.groupsKey = key; this.groupsCache = this.buildGroups(); }
+    return this.groupsCache;
   }
 
-  get initials() {
-    return (this.auth.user()?.fullName || 'SR').split(/\s+/).filter(Boolean).slice(0, 2).map(name => name[0].toUpperCase()).join('');
+  private buildGroups(): {title: string; items: NavItem[]}[] {
+    const account: NavItem[] = [
+      {label: 'Notifications', link: '/notifications', icon: 'bell', badge: true},
+      {label: 'Profile', link: '/profile', icon: 'user'}
+    ];
+    if (this.isAdmin) {
+      return [
+        {title: 'Administration', items: [
+          {label: 'Overview', link: '/admin', icon: 'shield', exact: true},
+          {label: 'Plans', link: '/subscriptions', icon: 'card'},
+          {label: 'Public job board', link: '/jobs', icon: 'search'}
+        ]},
+        {title: 'Account', items: account}
+      ];
+    }
+    if (this.auth.hasRole('RECRUITER')) {
+      return [
+        {title: 'Hiring', items: [
+          {label: 'Overview', link: '/dashboard', icon: 'home', exact: true},
+          {label: 'Jobs & candidates', link: '/recruiter', icon: 'briefcase'},
+          {label: 'Interviews', link: '/interviews', icon: 'calendar'},
+          {label: 'Analytics', link: '/analytics', icon: 'chart'}
+        ]},
+        {title: 'Account', items: [{label: 'Plan & billing', link: '/subscriptions', icon: 'card'}, ...account]}
+      ];
+    }
+    return [
+      {title: 'Job search', items: [
+        {label: 'Overview', link: '/dashboard', icon: 'home', exact: true},
+        {label: 'Find jobs', link: '/jobs', icon: 'search'},
+        {label: 'My applications', link: '/applications', icon: 'inbox'},
+        {label: 'Interviews', link: '/interviews', icon: 'calendar'},
+        {label: 'CVs', link: '/cvs', icon: 'file'}
+      ]},
+      {title: 'Account', items: [{label: 'Plan & billing', link: '/subscriptions', icon: 'card'}, ...account]}
+    ];
+  }
+
+  trackTitle(_: number, g: {title: string}) { return g.title; }
+  trackLink(_: number, i: NavItem) { return i.link; }
+
+  refreshUnread() {
+    if (!this.auth.authenticated()) { this.unread = 0; return; }
+    this.notifications.unreadCount().subscribe({next: r => this.unread = r.unread, error: () => undefined});
   }
 
   logout() {
