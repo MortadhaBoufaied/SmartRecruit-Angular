@@ -8,18 +8,22 @@ import {AnalyticsApiService} from '../../services/analytics-api.service';
 import {IconComponent} from '../../shared/icon.component';
 import {ago, saveBlob, statusLabel} from '../../shared/labels';
 import {StatusComponent} from '../../shared/status.component';
+import {TipComponent} from '../../shared/tip.component';
 
 const FUNNEL = ['PENDING', 'REVIEWING', 'INTERVIEW', 'HIRED', 'REJECTED'];
 
 @Component({
   standalone: true,
-  imports: [CommonModule, RouterLink, IconComponent, StatusComponent],
+  imports: [TipComponent, CommonModule, RouterLink, IconComponent, StatusComponent],
   template: `
     <div class="page">
       <div class="page-head">
         <div><h1>Analytics</h1><p>How your roles perform and where candidates are in your hiring process.</p></div>
         <button class="btn btn-primary" type="button" (click)="exportPdf()" [disabled]="exporting || !overview"><sr-icon name="download" />{{ exporting ? 'Preparing…' : 'Download PDF report' }}</button>
       </div>
+      <sr-tip key="analytics" title="Where these figures come from">
+        They update on their own as candidates apply and as you move them through stages, usually within a few seconds. The PDF report contains the same figures, ready to share.
+      </sr-tip>
       <div class="alert error" role="alert" *ngIf="error"><p>{{ error }}</p><button class="btn btn-sm" (click)="load()">Try again</button></div>
       <div class="figures" *ngIf="loading"><div class="figure" *ngFor="let s of [1,2,3,4,5]"><div class="skeleton line" style="height:26px;width:50%"></div></div></div>
 

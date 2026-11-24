@@ -9,10 +9,11 @@ import {IdentityApiService} from '../../services/identity-api.service';
 import {RecruitmentApiService} from '../../services/recruitment-api.service';
 import {SubscriptionApiService} from '../../services/subscription-api.service';
 import {ConfirmService} from '../../shared/confirm.service';
+import {TipComponent} from '../../shared/tip.component';
 
 @Component({
   standalone: true,
-  imports: [CommonModule, FormsModule, ReactiveFormsModule],
+  imports: [TipComponent, CommonModule, FormsModule, ReactiveFormsModule],
   template: `
     <div class="page">
       <div class="page-head">
@@ -24,6 +25,10 @@ import {ConfirmService} from '../../shared/confirm.service';
 
       <!-- ============================== member -->
       <ng-container *ngIf="!isAdmin">
+        <sr-tip key="plans" title="How plan changes work">
+          <strong>Upgrades</strong> start right away. <strong>Switching to a cheaper plan</strong> happens at your next renewal, so you keep what you paid for.
+          Cancelling keeps your access until the end of the period.
+        </sr-tip>
         <section class="sheet" aria-labelledby="current-title">
           <div class="sheet-head"><h2 id="current-title">Current plan</h2><span class="status" [ngClass]="tone(current?.status)" *ngIf="current">{{ label(current.status) }}</span></div>
           <div class="sheet-body" *ngIf="loadingCurrent"><div class="skeleton line" style="width:50%"></div></div>

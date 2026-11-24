@@ -9,18 +9,24 @@ import {CvApiService} from '../../services/cv-api.service';
 import {IconComponent} from '../../shared/icon.component';
 import {dateOnly, saveBlob} from '../../shared/labels';
 import {ConfirmService} from '../../shared/confirm.service';
+import {TipComponent} from '../../shared/tip.component';
 
 @Component({
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, IconComponent],
+  imports: [TipComponent, CommonModule, FormsModule, RouterLink, IconComponent],
   template: `
     <div class="page">
       <div class="page-head">
-        <div><h1>CVs</h1><p>Keep your CVs here, check how well one reads against a role, and see jobs that match your skills. Only you and the recruiters you apply to can see them.</p></div>
+        <div><h1>CVs</h1><p>Keep your CVs here, check how well one reads against a role, and see jobs that match your skills. They are stored privately: nobody else can download them.</p></div>
         <a class="btn btn-primary" *ngIf="returnUrl && cvs.length" [routerLink]="returnUrl"><sr-icon name="back" />Back to the job</a>
       </div>
 
       <div class="alert error" role="alert" *ngIf="error"><p>{{ error }}</p><button class="btn btn-sm" type="button" (click)="error = ''">Dismiss</button></div>
+
+      <sr-tip key="cvs" title="How the CV check works">
+        <ol class="tip-steps"><li><strong>Upload</strong> a CV (PDF or Word).</li><li><strong>Check</strong> it. Paste a job description first if you want to compare with a specific role.</li>
+          <li><strong>Read the result:</strong> a score out of 100, the skills found, what is missing, and matching jobs below.</li></ol>
+      </sr-tip>
 
       <div class="grid two" style="align-items:start">
         <section class="sheet" aria-labelledby="docs-title">

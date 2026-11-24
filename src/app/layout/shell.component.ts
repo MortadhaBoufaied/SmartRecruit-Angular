@@ -5,6 +5,8 @@ import {filter} from 'rxjs';
 import {AuthService} from '../core/auth.service';
 import {NotificationApiService} from '../services/notification-api.service';
 import {IconComponent} from '../shared/icon.component';
+import {GuideService} from '../shared/guide.service';
+import {WelcomeGuideComponent} from '../shared/welcome-guide.component';
 import {hue, initials, roleLabel} from '../shared/labels';
 
 interface NavItem { label: string; link: string; icon: string; exact?: boolean; badge?: boolean; }
@@ -12,7 +14,7 @@ interface NavItem { label: string; link: string; icon: string; exact?: boolean; 
 @Component({
   selector: 'sr-shell',
   standalone: true,
-  imports: [CommonModule, RouterOutlet, RouterLink, RouterLinkActive, IconComponent],
+  imports: [CommonModule, RouterOutlet, RouterLink, RouterLinkActive, IconComponent, WelcomeGuideComponent],
   template: `
     <a class="skip-link" href="#main">Skip to content</a>
 
@@ -61,6 +63,7 @@ interface NavItem { label: string; link: string; icon: string; exact?: boolean; 
               <sr-icon name="menu" />
             </button>
             <span class="spacer"></span>
+            <button class="btn btn-quiet btn-sm" type="button" (click)="guide.show()" title="How SmartRecruit works"><sr-icon name="help" />Guide</button>
             <a class="btn btn-quiet btn-sm" *ngIf="!isAdmin" routerLink="/jobs"><sr-icon name="search" />Job board</a>
             <a class="btn btn-quiet icon-btn bell" routerLink="/notifications"
                [attr.aria-label]="unread ? unread + ' unread notifications' : 'Notifications'">
@@ -71,6 +74,7 @@ interface NavItem { label: string; link: string; icon: string; exact?: boolean; 
           <main class="content" id="main"><router-outlet /></main>
         </div>
       </div>
+      <sr-welcome-guide [role]="primaryRole" />
     </ng-template>
   `
 })
@@ -82,14 +86,21 @@ export class ShellComponent implements OnInit {
   @HostListener('window:scroll')
   onScroll() { this.scrolled = window.scrollY > 8; }
 
-  constructor(public auth: AuthService, private readonly router: Router, private readonly notifications: NotificationApiService) {
+  constructor(public auth: AuthService, private readonly router: Router, private readonly notifications: NotificationApiService,
+              public readonly guide: GuideService) {
     this.router.events.pipe(filter(event => event instanceof NavigationEnd)).subscribe(() => this.refreshUnread());
   }
 
   ngOnInit() {
-    if (this.auth.authenticated() && !this.auth.user()) this.auth.me().subscribe({error: () => undefined});
+    if (this.auth.authenticated()) {
+      const user = this.auth.user();
+      if (user) this.guide.maybeShowFirstTime(user.id || user.email);
+      else this.auth.me().subscribe({next: me => this.guide.maybeShowFirstTime(me.id || me.email), error: () => undefined});
+    }
     this.refreshUnread();
   }
+
+  get primaryRole() { return this.isAdmin ? 'PLATFORM_ADMINISTRATOR' : this.auth.hasRole('RECRUITER') ? 'RECRUITER' : 'CANDIDATE'; }
 
   get isAdmin() { return this.auth.hasRole('PLATFORM_ADMINISTRATOR'); }
   get role() { return roleLabel(this.auth.user()?.role || this.auth.roles()[0]); }

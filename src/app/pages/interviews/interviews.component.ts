@@ -12,12 +12,13 @@ import {IconComponent} from '../../shared/icon.component';
 import {dateTime, dayLabel} from '../../shared/labels';
 import {StatusComponent} from '../../shared/status.component';
 import {ConfirmService} from '../../shared/confirm.service';
+import {TipComponent} from '../../shared/tip.component';
 
 type Panel = {id: string; kind: 'reschedule' | 'edit'} | null;
 
 @Component({
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, IconComponent, StatusComponent],
+  imports: [TipComponent, CommonModule, FormsModule, RouterLink, IconComponent, StatusComponent],
   template: `
     <div class="page">
       <div class="page-head">
@@ -27,6 +28,11 @@ type Panel = {id: string; kind: 'reschedule' | 'edit'} | null;
       </div>
 
       <div class="alert error" role="alert" *ngIf="error"><p>{{ error }}</p><button class="btn btn-sm" (click)="load()">Try again</button></div>
+
+      <sr-tip [key]="isRecruiter ? 'interviews-recruiter' : 'interviews-candidate'" title="How interviews work">
+        <ng-container *ngIf="!isRecruiter">Join with <strong>Join meeting</strong> at the time shown. If the time doesn't suit you, use <strong>Ask for another time</strong>: the recruiter accepts it or keeps the original, and you are notified either way.</ng-container>
+        <ng-container *ngIf="isRecruiter">Book an interview from a candidate in your pipeline. Candidates can ask for another time; you'll see the request here and can <strong>accept</strong> it or <strong>keep the original</strong>. Mark the interview as done when it's over.</ng-container>
+      </sr-tip>
 
       <div class="tabs" role="tablist">
         <button role="tab" [attr.aria-selected]="view === 'upcoming'" (click)="view = 'upcoming'">Upcoming<span class="count">{{ upcoming.length }}</span></button>

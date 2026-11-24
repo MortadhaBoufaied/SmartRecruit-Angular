@@ -11,13 +11,14 @@ import { IconComponent } from '../../shared/icon.component';
 import { StatusComponent } from '../../shared/status.component';
 import { accountLabel, hue, statusTone, roleLabel as roleName } from '../../shared/labels';
 import {ConfirmService} from '../../shared/confirm.service';
+import {TipComponent} from '../../shared/tip.component';
 
 type AdminTab = 'overview' | 'users' | 'recruiters' | 'businesses' | 'jobs';
 interface Section<T> { data: T; error: string; }
 
 @Component({
   standalone: true,
-  imports: [CommonModule, FormsModule, ReactiveFormsModule, RouterLink, IconComponent, StatusComponent],
+  imports: [TipComponent, CommonModule, FormsModule, ReactiveFormsModule, RouterLink, IconComponent, StatusComponent],
   template: `
     <div class="page">
       <div class="page-head">
@@ -25,6 +26,9 @@ interface Section<T> { data: T; error: string; }
         <button class="btn" type="button" (click)="load()" [disabled]="loading"><sr-icon name="refresh" />Refresh</button>
       </div>
 
+      <sr-tip key="admin" title="Your daily checks">
+        Recruiters <strong>can't sign in until you approve them</strong>. Open their proof of employment, then approve or reject. Blocking an account or deactivating a company takes effect immediately.
+      </sr-tip>
       <div class="alert error" role="alert" *ngIf="error"><p>{{ error }}</p><button class="btn btn-sm" (click)="error = ''">Dismiss</button></div>
       <div class="alert success" role="status" *ngIf="message"><p>{{ message }}</p></div>
       <div class="alert notice" *ngFor="let e of sectionErrors"><p><strong>{{ e.area }}</strong> {{ e.message }}</p></div>

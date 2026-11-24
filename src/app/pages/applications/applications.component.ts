@@ -24,6 +24,18 @@ const ACTIVE = ['PENDING', 'REVIEWING', 'INTERVIEW'];
         <a class="btn" routerLink="/jobs"><sr-icon name="search" />Find more jobs</a>
       </div>
 
+      <details class="explain">
+        <summary><sr-icon name="help" />What do the stages mean?</summary>
+        <dl>
+          <div><dt><span class="status wait">Applied</span></dt><dd>The recruiter has your application but hasn't opened it yet.</dd></div>
+          <div><dt><span class="status info">In review</span></dt><dd>The recruiter is reading your CV and message.</dd></div>
+          <div><dt><span class="status plum">Interview stage</span></dt><dd>You're invited to an interview. Its time and link are in Interviews.</dd></div>
+          <div><dt><span class="status ok">Hired</span></dt><dd>The company chose you. Congratulations! They'll contact you about next steps.</dd></div>
+          <div><dt><span class="status bad">Not selected</span></dt><dd>The company moved on with other candidates. It's worth applying to similar roles.</dd></div>
+          <div><dt><span class="status">Role removed</span></dt><dd>The company deleted the job post, so it can't move forward.</dd></div>
+        </dl>
+      </details>
+
       <div class="alert error" role="alert" *ngIf="error"><p>{{ error }}</p><button class="btn btn-sm" (click)="load()">Try again</button></div>
 
       <div class="tabs" role="tablist" aria-label="Filter applications">

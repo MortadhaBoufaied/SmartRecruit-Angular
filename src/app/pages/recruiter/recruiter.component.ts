@@ -12,6 +12,7 @@ import {IconComponent} from '../../shared/icon.component';
 import {CONTRACT_TYPES, ago, dateOnly, dateTime, hue, initials} from '../../shared/labels';
 import {StatusComponent} from '../../shared/status.component';
 import {ConfirmService} from '../../shared/confirm.service';
+import {TipComponent} from '../../shared/tip.component';
 
 type Tab = 'jobs' | 'pipeline' | 'company';
 const LANES: {status: ApplicationStatus; label: string}[] = [
@@ -24,7 +25,7 @@ const LANES: {status: ApplicationStatus; label: string}[] = [
 
 @Component({
   standalone: true,
-  imports: [CommonModule, FormsModule, ReactiveFormsModule, RouterLink, IconComponent, StatusComponent],
+  imports: [TipComponent, CommonModule, FormsModule, ReactiveFormsModule, RouterLink, IconComponent, StatusComponent],
   template: `
     <div class="page">
       <div class="page-head">
@@ -48,6 +49,10 @@ const LANES: {status: ApplicationStatus; label: string}[] = [
       <div class="sheet" *ngIf="loading"><div class="sheet-pad stack"><div class="skeleton block" *ngFor="let s of [1,2,3]"></div></div></div>
 
       <!-- ======================================== jobs -->
+      <sr-tip *ngIf="!loading && tab === 'jobs' && jobs.length" key="recruiter-jobs" title="Managing your roles">
+        <strong>Close</strong> a role to stop new applications; applicants stay in your pipeline and you can reopen it anytime.
+        <strong>Delete</strong> removes it from the job board for good. The number of applicants opens that role's pipeline.
+      </sr-tip>
       <section class="sheet" *ngIf="!loading && tab === 'jobs'" aria-label="Your jobs">
         <div class="table-wrap" *ngIf="jobs.length; else noJobs">
           <table>
@@ -80,6 +85,10 @@ const LANES: {status: ApplicationStatus; label: string}[] = [
 
       <!-- ======================================== pipeline -->
       <ng-container *ngIf="!loading && tab === 'pipeline'">
+        <sr-tip key="pipeline" title="How the pipeline works">
+          Each column is a hiring stage. <strong>Click a candidate</strong> to read their message, move them to the next stage or book an interview.
+          Candidates get a notification every time you change their stage.
+        </sr-tip>
         <div class="row between">
           <label class="field" style="min-width:260px;max-width:360px"><span class="sr-only">Role</span>
             <select [(ngModel)]="jobFilter" (ngModelChange)="syncUrl()">
