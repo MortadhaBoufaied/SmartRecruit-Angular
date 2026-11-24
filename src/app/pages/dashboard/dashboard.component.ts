@@ -82,7 +82,8 @@ function soft<T>(source: Observable<T>, fallback: T): Observable<T> { return sou
                   <span><sr-icon name="calendar" />{{ dateTime(next.scheduledAt) }}</span>
                   <span><sr-icon name="clock" />{{ next.durationMinutes }} minutes</span>
                 </div>
-                <a class="btn btn-primary" [href]="next.externalMeetingUrl" target="_blank" rel="noopener"><sr-icon name="video" />Open meeting link</a>
+                <a class="btn btn-primary" [routerLink]="['/interviews', next.id, 'room']"><sr-icon name="video" />{{ roomOpen(next) ? 'Join the interview' : 'Test camera & mic' }}</a>
+                <small>It takes place in SmartRecruit's video room. The room opens an hour before.</small>
               </div>
               <ng-template #noInterview><div class="sheet-body"><p class="muted">No interview scheduled. Recruiters book them from your application.</p></div></ng-template>
             </section>
@@ -137,8 +138,9 @@ function soft<T>(source: Observable<T>, fallback: T): Observable<T> { return sou
               <div class="list" *ngIf="upcoming.length; else nothingSoon">
                 <div class="item" *ngFor="let i of upcoming.slice(0, 4)">
                   <div class="date-chip" [class.soon]="isSoon(i.scheduledAt)" style="width:48px;flex:none;padding:5px 0" aria-hidden="true"><b style="font-size:1.1rem">{{ i.scheduledAt | date:'d' }}</b><span>{{ i.scheduledAt | date:'MMM' }}</span></div>
-                  <div class="item-main"><h3>{{ i.candidateName || 'Candidate' }}</h3><small>{{ i.jobTitle }} · {{ dateTime(i.scheduledAt) }}</small></div>
-                  <span class="status wait" *ngIf="i.pendingDelayRequest">New time asked</span>
+                  <div class="item-main"><h3>{{ i.candidateName || 'Candidate' }}</h3><small>{{ i.jobTitle }} · {{ i.scheduledAt | date:'HH:mm' }}</small>
+                    <span class="status wait" *ngIf="i.pendingDelayRequest" style="justify-self:start;margin-top:4px">Asked for another time</span></div>
+                  <a class="btn btn-sun btn-sm" *ngIf="roomOpen(i)" [routerLink]="['/interviews', i.id, 'room']">Join</a>
                 </div>
               </div>
               <ng-template #nothingSoon><div class="sheet-body"><p class="muted">No interviews scheduled.</p></div></ng-template>
@@ -207,6 +209,12 @@ export class DashboardComponent implements OnInit {
   get toReview() { return this.applications.filter(a => a.status === 'PENDING').slice(0, 6); }
   get openRoles() { return this.jobs.filter(j => j.status === 'OPEN'); }
   get openJobs() { return this.openRoles.length; }
+  /** The interview room is open: from an hour before the start to two hours after the planned end. */
+  roomOpen(i: Interview) {
+    const start = new Date(i.scheduledAt).getTime(), now = Date.now();
+    return now >= start - 3600000 && now <= start + (i.durationMinutes + 120) * 60000;
+  }
+
   /** Within the next 24 hours. */
   isSoon(iso: string) { const t = new Date(iso).getTime() - Date.now(); return t >= 0 && t < 86400000; }
   doneCount(steps: Step[]) { return steps.filter(s => s.done).length; }

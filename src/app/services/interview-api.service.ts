@@ -8,17 +8,20 @@ import {Interview} from '../models/api.models';
 export interface CreateInterviewPayload {
   applicationId: string;
   scheduledAt: string;
-  externalMeetingUrl: string;
+  /** optional: without it the interview takes place in SmartRecruit's video room */
+  externalMeetingUrl?: string | null;
   durationMinutes?: number;
   notes?: string;
 }
 
 export interface UpdateInterviewPayload {
   scheduledAt: string;
-  externalMeetingUrl: string;
+  externalMeetingUrl?: string | null;
   durationMinutes?: number;
   notes?: string;
 }
+
+export interface RtcConfig { iceServers: RTCIceServer[]; opensMinutesBefore: number; closesMinutesAfter: number; }
 
 @Injectable({providedIn: 'root'})
 export class InterviewApiService {
@@ -27,6 +30,12 @@ export class InterviewApiService {
 
   recruiter(): Observable<Interview[]> { return this.http.get<Interview[]>(`${this.base}/recruiter/interviews`); }
   candidate(): Observable<Interview[]> { return this.http.get<Interview[]>(`${this.base}/candidate/interviews`); }
+  one(id: string, asRecruiter: boolean): Observable<Interview> {
+    return this.http.get<Interview>(`${this.base}/${asRecruiter ? 'recruiter' : 'candidate'}/interviews/${id}`);
+  }
+
+  /** ICE servers and room opening hours for the in-platform video room. */
+  rtcConfig(): Observable<RtcConfig> { return this.http.get<RtcConfig>(`${this.base}/interviews/rtc-config`); }
 
   create(payload: CreateInterviewPayload): Observable<Interview> {
     return this.http.post<Interview>(`${this.base}/recruiter/interviews`, payload);

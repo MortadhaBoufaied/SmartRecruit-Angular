@@ -212,7 +212,8 @@ export interface Interview {
   candidateName?: string;
   scheduledAt: string;
   durationMinutes: number;
-  externalMeetingUrl: string;
+  /** optional outside link; every interview also has a SmartRecruit video room */
+  externalMeetingUrl?: string | null;
   notes?: string;
   status: InterviewStatus;
   pendingDelayRequest?: DelayRequest | null;

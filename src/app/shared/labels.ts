@@ -132,6 +132,21 @@ export function money(amount?: number | null, currency = 'TND'): string {
   }
 }
 
+/** A calendar invitation (.ics) that Google Calendar, Outlook and Apple Calendar can import. */
+export function icsFile(title: string, start: Date, end: Date, url: string, notes?: string | null): Blob {
+  const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const text = (v: string) => v.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/[,;]/g, m => '\\' + m);
+  const lines = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//SmartRecruit//Interviews//EN', 'BEGIN:VEVENT',
+    `UID:${stamp(start)}-${Math.random().toString(36).slice(2)}@smartrecruit`, `DTSTAMP:${stamp(new Date())}`,
+    `DTSTART:${stamp(start)}`, `DTEND:${stamp(end)}`, `SUMMARY:${text(title)}`,
+    `DESCRIPTION:${text((notes ? notes + '\n\n' : '') + 'Join in SmartRecruit: ' + url)}`, `URL:${url}`, `LOCATION:${text('SmartRecruit video room')}`,
+    'BEGIN:VALARM', 'TRIGGER:-PT15M', 'ACTION:DISPLAY', `DESCRIPTION:${text(title)}`, 'END:VALARM',
+    'END:VEVENT', 'END:VCALENDAR'
+  ];
+  return new Blob([lines.join('\r\n')], {type: 'text/calendar;charset=utf-8'});
+}
+
 /** Saves a blob (PDF export, CV download) under a file name. */
 export function saveBlob(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);

@@ -27,6 +27,10 @@ export class RecruitmentApiService {
   closeJob(id: string) { return this.http.post<Job>(`${this.api}/recruiter/jobs/${id}/close`, {}); }
   reopenJob(id: string) { return this.http.post<Job>(`${this.api}/recruiter/jobs/${id}/reopen`, {}); }
   deleteJob(id: string) { return this.http.delete<void>(`${this.api}/recruiter/jobs/${id}`); }
+  /** The CV a candidate sent with one of the recruiter's applications (streamed, never a public link). */
+  applicationCv(applicationId: string) {
+    return this.http.get(`${this.api}/recruiter/applications/${applicationId}/cv`, {responseType: 'blob', observe: 'response'});
+  }
   recruiterApplications() {
     return this.http.get<Application[] | Page<Application>>(`${this.api}/recruiter/applications`, {params: {size: 500}}).pipe(rows());
   }

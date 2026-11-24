@@ -28,7 +28,7 @@ interface NavItem { label: string; link: string; icon: string; exact?: boolean; 
         <a class="btn btn-on-dark" routerLink="/login" style="border-color:transparent">Sign in</a>
         <a class="btn btn-sun" routerLink="/login" [queryParams]="{mode: 'signup'}">Create account</a>
       </header>
-      <main id="main"><router-outlet /></main>
+      <main id="main" tabindex="-1"><router-outlet /></main>
     </ng-container>
 
     <ng-template #workspace>
@@ -71,7 +71,7 @@ interface NavItem { label: string; link: string; icon: string; exact?: boolean; 
               <span class="bell-dot" *ngIf="unread"></span>
             </a>
           </header>
-          <main class="content" id="main"><router-outlet /></main>
+          <main class="content" id="main" tabindex="-1"><router-outlet /></main>
         </div>
       </div>
       <sr-welcome-guide [role]="primaryRole" />
@@ -80,6 +80,7 @@ interface NavItem { label: string; link: string; icon: string; exact?: boolean; 
 })
 export class ShellComponent implements OnInit {
   unread = 0;
+  private lastPath = '';
   navOpen = false;
   scrolled = false;
 
@@ -88,7 +89,13 @@ export class ShellComponent implements OnInit {
 
   constructor(public auth: AuthService, private readonly router: Router, private readonly notifications: NotificationApiService,
               public readonly guide: GuideService) {
-    this.router.events.pipe(filter(event => event instanceof NavigationEnd)).subscribe(() => this.refreshUnread());
+    this.router.events.pipe(filter(event => event instanceof NavigationEnd)).subscribe(event => {
+      this.refreshUnread();
+      // a new page (not just new filters in the address bar): move screen-reader focus to its content
+      const path = (event as NavigationEnd).urlAfterRedirects.split('?')[0];
+      if (this.lastPath && path !== this.lastPath) setTimeout(() => document.getElementById('main')?.focus({preventScroll: true}));
+      this.lastPath = path;
+    });
   }
 
   ngOnInit() {

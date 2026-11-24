@@ -1,5 +1,5 @@
 import {CommonModule} from '@angular/common';
-import {Component, OnInit} from '@angular/core';
+import {Component, OnDestroy, OnInit} from '@angular/core';
 import {FormsModule} from '@angular/forms';
 import {RouterLink} from '@angular/router';
 import {Observable} from 'rxjs';
@@ -9,7 +9,7 @@ import {AuthService} from '../../core/auth.service';
 import {Interview} from '../../models/api.models';
 import {InterviewApiService} from '../../services/interview-api.service';
 import {IconComponent} from '../../shared/icon.component';
-import {dateTime, dayLabel} from '../../shared/labels';
+import {dateTime, dayLabel, icsFile, saveBlob} from '../../shared/labels';
 import {StatusComponent} from '../../shared/status.component';
 import {ConfirmService} from '../../shared/confirm.service';
 import {TipComponent} from '../../shared/tip.component';
@@ -23,15 +23,15 @@ type Panel = {id: string; kind: 'reschedule' | 'edit'} | null;
     <div class="page">
       <div class="page-head">
         <div><h1>Interviews</h1>
-          <p>{{ isRecruiter ? 'Interviews you booked with candidates. Candidates join with the meeting link you provide.' : 'Your interviews with hiring teams. Join with the meeting link at the scheduled time.' }}</p></div>
+          <p>{{ headline }}</p></div>
         <a class="btn" *ngIf="isRecruiter" routerLink="/recruiter" [queryParams]="{view: 'pipeline'}"><sr-icon name="plus" />Book from pipeline</a>
       </div>
 
       <div class="alert error" role="alert" *ngIf="error"><p>{{ error }}</p><button class="btn btn-sm" (click)="load()">Try again</button></div>
 
       <sr-tip [key]="isRecruiter ? 'interviews-recruiter' : 'interviews-candidate'" title="How interviews work">
-        <ng-container *ngIf="!isRecruiter">Join with <strong>Join meeting</strong> at the time shown. If the time doesn't suit you, use <strong>Ask for another time</strong>: the recruiter accepts it or keeps the original, and you are notified either way.</ng-container>
-        <ng-container *ngIf="isRecruiter">Book an interview from a candidate in your pipeline. Candidates can ask for another time; you'll see the request here and can <strong>accept</strong> it or <strong>keep the original</strong>. Mark the interview as done when it's over.</ng-container>
+        <ng-container *ngIf="!isRecruiter">The room opens {{ opensBefore }} minutes before the start: press <strong>Join the interview</strong>, check your camera and microphone, and go in. If the time doesn't suit you, use <strong>Ask for another time</strong>; the recruiter accepts it or keeps the original.</ng-container>
+        <ng-container *ngIf="isRecruiter">Book interviews from a candidate in your pipeline. At the time, press <strong>Join the interview</strong>: you and the candidate meet in SmartRecruit's video room, with chat and screen sharing. Mark the interview as done afterwards.</ng-container>
       </sr-tip>
 
       <div class="tabs" role="tablist">
@@ -50,7 +50,8 @@ type Panel = {id: string; kind: 'reschedule' | 'edit'} | null;
                 <h3>{{ isRecruiter ? (i.candidateName || 'Candidate') : (i.jobTitle || 'Interview') }}</h3>
                 <div class="meta">
                   <span *ngIf="isRecruiter && i.jobTitle"><sr-icon name="briefcase" />{{ i.jobTitle }}</span>
-                  <span><sr-icon name="clock" />{{ i.scheduledAt | date:'HH:mm' }}, {{ i.durationMinutes }} min</span>
+                  <span><sr-icon name="clock" />{{ i.scheduledAt | date:'HH:mm' }} – {{ endOf(i) | date:'HH:mm' }} ({{ i.durationMinutes }} min)</span>
+                  <span *ngIf="i.status === 'SCHEDULED'"><sr-icon name="video" />SmartRecruit video room</span>
                   <span class="badge-new" *ngIf="isSoon(i)">{{ dayLabel(i.scheduledAt) }}</span>
                 </div>
               </div>
@@ -68,8 +69,17 @@ type Panel = {id: string; kind: 'reschedule' | 'edit'} | null;
               </div>
             </div>
 
+            <div class="join-strip" *ngIf="i.status === 'SCHEDULED'" [class.open]="roomOpen(i)">
+              <div class="grow">
+                <strong>{{ roomOpen(i) ? 'The room is open' : roomClosed(i) ? 'The room has closed' : 'The room opens ' + opensLabel(i) }}</strong>
+                <small>{{ roomOpen(i) ? 'Join now: ' + (isRecruiter ? (i.candidateName || 'the candidate') : 'the recruiter') + ' sees you when they arrive.' : roomClosed(i) ? (isRecruiter ? 'Reschedule it or mark it as done.' : 'Ask the recruiter for a new time.') : 'You can test your camera and microphone before.' }}</small>
+              </div>
+              <a class="btn btn-sm" [class.btn-sun]="roomOpen(i)" *ngIf="!roomClosed(i)" [routerLink]="['/interviews', i.id, 'room']"><sr-icon name="video" />{{ roomOpen(i) ? 'Join the interview' : 'Test camera & mic' }}</a>
+            </div>
+
             <div class="row" *ngIf="i.status === 'SCHEDULED'">
-              <a class="btn btn-primary btn-sm" [href]="i.externalMeetingUrl" target="_blank" rel="noopener"><sr-icon name="video" />Join meeting</a>
+              <button class="btn btn-sm btn-quiet" type="button" (click)="addToCalendar(i)"><sr-icon name="calendar" />Add to my calendar</button>
+              <a class="btn btn-sm btn-quiet" *ngIf="i.externalMeetingUrl" [href]="i.externalMeetingUrl" target="_blank" rel="noopener"><sr-icon name="external" />Outside link</a>
               <ng-container *ngIf="isRecruiter">
                 <button class="btn btn-sm" type="button" (click)="openPanel(i, 'edit')">Change details</button>
                 <button class="btn btn-sm" type="button" [disabled]="busy === i.id" (click)="act(i, api.markDone(i.id), 'Marked as completed.')" *ngIf="isPastStart(i)">Mark completed</button>
@@ -87,7 +97,8 @@ type Panel = {id: string; kind: 'reschedule' | 'edit'} | null;
                 <label class="field"><span>Date and time</span><input type="datetime-local" name="when" [(ngModel)]="form.when" required [min]="minDate"></label>
                 <label class="field"><span>Duration</span><select name="duration" [(ngModel)]="form.duration">
                   <option [ngValue]="30">30 minutes</option><option [ngValue]="45">45 minutes</option><option [ngValue]="60">1 hour</option><option [ngValue]="90">1 hour 30</option></select></label>
-                <label class="field full"><span>Meeting link</span><input type="url" name="link" [(ngModel)]="form.link" required></label>
+                <label class="field full"><span>Outside meeting link <span class="hint">optional</span></span><input type="url" name="link" [(ngModel)]="form.link" placeholder="Leave empty to meet in SmartRecruit">
+                  <small class="hint">Interviews take place in SmartRecruit's video room. Add a Zoom, Meet, Teams or Webex link only if you prefer it.</small></label>
                 <label class="field full"><span>Notes for the candidate</span><textarea name="notes" [(ngModel)]="form.notes" rows="3"></textarea></label>
               </div>
               <div class="row end">
@@ -102,13 +113,13 @@ type Panel = {id: string; kind: 'reschedule' | 'edit'} | null;
       <div class="sheet empty" *ngIf="!loading && !error && !shown.length">
         <span class="empty-mark"><sr-icon name="calendar" /></span>
         <h3>{{ view === 'upcoming' ? 'No upcoming interviews' : 'Nothing here yet' }}</h3>
-        <p *ngIf="view === 'upcoming'">{{ isRecruiter ? 'Book an interview from a candidate in your pipeline.' : 'When a recruiter books an interview, it appears here with the meeting link.' }}</p>
+        <p *ngIf="view === 'upcoming'">{{ isRecruiter ? 'Book an interview from a candidate in your pipeline.' : 'When a recruiter invites you, the interview appears here with a button to join it.' }}</p>
         <a class="btn btn-primary" *ngIf="isRecruiter && view === 'upcoming'" routerLink="/recruiter" [queryParams]="{view: 'pipeline'}">Open pipeline</a>
       </div>
     </div>
   `
 })
-export class InterviewsComponent implements OnInit {
+export class InterviewsComponent implements OnInit, OnDestroy {
   readonly dateTime = dateTime;
   readonly dayLabel = dayLabel;
   /** Scheduled within the next 24 hours. */
@@ -124,6 +135,10 @@ export class InterviewsComponent implements OnInit {
   constructor(private readonly confirmer: ConfirmService, public readonly api: InterviewApiService, private readonly auth: AuthService, private readonly toast: ApiStatusService) {}
 
   get isRecruiter() { return this.auth.hasRole('RECRUITER'); }
+  get headline() {
+    return this.isRecruiter ? "Interviews you booked with candidates. They take place here, in SmartRecruit's video room."
+      : "Your interviews with hiring teams. They take place here, in SmartRecruit's video room: there is nothing to install.";
+  }
   get upcoming() { return this.items.filter(i => i.status === 'SCHEDULED').sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt)); }
   get past() { return this.items.filter(i => i.status !== 'SCHEDULED').sort((a, b) => b.scheduledAt.localeCompare(a.scheduledAt)); }
   get shown() { return this.view === 'upcoming' ? this.upcoming : this.past; }
@@ -131,7 +146,35 @@ export class InterviewsComponent implements OnInit {
   track(_: number, i: Interview) { return i.id; }
   isPastStart(i: Interview) { return new Date(i.scheduledAt).getTime() <= Date.now(); }
 
-  ngOnInit() { this.load(); }
+  /** Room opening hours; the backend sends the real values. */
+  opensBefore = 60;
+  closesAfter = 120;
+  now = Date.now();
+  endOf(i: Interview) { return new Date(new Date(i.scheduledAt).getTime() + i.durationMinutes * 60000); }
+  roomOpen(i: Interview) { const t = new Date(i.scheduledAt).getTime(); return this.now >= t - this.opensBefore * 60000 && !this.roomClosed(i); }
+  roomClosed(i: Interview) { return this.now > this.endOf(i).getTime() + this.closesAfter * 60000; }
+  opensLabel(i: Interview) {
+    const opens = new Date(new Date(i.scheduledAt).getTime() - this.opensBefore * 60000);
+    const minutes = Math.round((opens.getTime() - this.now) / 60000);
+    if (minutes < 60) return `in ${Math.max(1, minutes)} min`;
+    const day = dayLabel(opens.toISOString());
+    return `${day === 'Today' || day === 'Tomorrow' ? day.toLowerCase() : 'on ' + day} at ${opens.toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'})}`;
+  }
+
+  addToCalendar(i: Interview) {
+    const title = this.isRecruiter ? `Interview with ${i.candidateName || 'a candidate'}` : `Interview: ${i.jobTitle || 'SmartRecruit'}`;
+    saveBlob(icsFile(title, new Date(i.scheduledAt), this.endOf(i), `${location.origin}/interviews/${i.id}/room`, i.notes), 'smartrecruit-interview.ics');
+  }
+
+  private clock?: ReturnType<typeof setInterval>;
+
+  ngOnInit() {
+    this.load();
+    this.api.rtcConfig().subscribe({next: c => { this.opensBefore = c.opensMinutesBefore ?? 60; this.closesAfter = c.closesMinutesAfter ?? 120; }, error: () => undefined});
+    this.clock = setInterval(() => this.now = Date.now(), 30000);
+  }
+
+  ngOnDestroy() { clearInterval(this.clock); }
 
   load() {
     this.loading = true; this.error = '';
@@ -143,7 +186,7 @@ export class InterviewsComponent implements OnInit {
 
   openPanel(i: Interview, kind: 'reschedule' | 'edit') {
     this.panel = {id: i.id, kind};
-    this.form = {when: kind === 'edit' ? toLocalInput(i.scheduledAt) : '', duration: i.durationMinutes || 45, link: i.externalMeetingUrl, notes: i.notes ?? ''};
+    this.form = {when: kind === 'edit' ? toLocalInput(i.scheduledAt) : '', duration: i.durationMinutes || 45, link: i.externalMeetingUrl ?? '', notes: i.notes ?? ''};
   }
 
   submitPanel(i: Interview) {
@@ -152,7 +195,7 @@ export class InterviewsComponent implements OnInit {
     if (this.panel?.kind === 'reschedule') {
       this.act(i, this.api.requestDelay(i.id, when), 'Request sent. The recruiter has been notified.');
     } else {
-      this.act(i, this.api.update(i.id, {scheduledAt: when, externalMeetingUrl: this.form.link.trim(), durationMinutes: this.form.duration, notes: this.form.notes}),
+      this.act(i, this.api.update(i.id, {scheduledAt: when, externalMeetingUrl: this.form.link.trim() || null, durationMinutes: this.form.duration, notes: this.form.notes}),
         'Interview updated. The candidate has been notified.');
     }
   }

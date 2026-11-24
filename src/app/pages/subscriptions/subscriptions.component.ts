@@ -30,7 +30,7 @@ import {TipComponent} from '../../shared/tip.component';
           Cancelling keeps your access until the end of the period.
         </sr-tip>
         <section class="sheet" aria-labelledby="current-title">
-          <div class="sheet-head"><h2 id="current-title">Current plan</h2><span class="status" [ngClass]="tone(current?.status)" *ngIf="current">{{ label(current.status) }}</span></div>
+          <div class="sheet-head"><h2 id="current-title">Current plan</h2><span class="status" [ngClass]="tone(current.status)" *ngIf="current">{{ label(current.status) }}</span></div>
           <div class="sheet-body" *ngIf="loadingCurrent"><div class="skeleton line" style="width:50%"></div></div>
           <div class="sheet-body stack" *ngIf="!loadingCurrent && current as c">
             <div class="row" style="align-items:baseline;gap:14px">
@@ -59,7 +59,7 @@ import {TipComponent} from '../../shared/tip.component';
               <ul *ngIf="plan.features.length"><li *ngFor="let f of plan.features">{{ f }}</li></ul>
               <button class="btn" type="button" [class.btn-primary]="!current || plan.price > currentPlanPrice" *ngIf="plan.planCode !== current?.planCode"
                       [disabled]="saving || plan.planCode === current?.pendingPlanCode" (click)="choosePlan(plan)">
-                {{ !current ? 'Choose ' + plan.displayName : plan.price > currentPlanPrice ? 'Upgrade' : (plan.planCode === current?.pendingPlanCode ? 'Scheduled' : 'Switch at renewal') }}
+                {{ !current ? 'Choose ' + plan.displayName : plan.price > currentPlanPrice ? 'Upgrade' : (plan.planCode === current.pendingPlanCode ? 'Scheduled' : 'Switch at renewal') }}
               </button>
             </article>
           </div>

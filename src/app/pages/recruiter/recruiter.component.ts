@@ -9,7 +9,7 @@ import {Application, ApplicationStatus, Business, Interview, Job, JobRequest} fr
 import {InterviewApiService} from '../../services/interview-api.service';
 import {RecruitmentApiService} from '../../services/recruitment-api.service';
 import {IconComponent} from '../../shared/icon.component';
-import {CONTRACT_TYPES, ago, dateOnly, dateTime, hue, initials} from '../../shared/labels';
+import {CONTRACT_TYPES, ago, dateOnly, dateTime, hue, initials, saveBlob} from '../../shared/labels';
 import {StatusComponent} from '../../shared/status.component';
 import {ConfirmService} from '../../shared/confirm.service';
 import {TipComponent} from '../../shared/tip.component';
@@ -173,8 +173,11 @@ const LANES: {status: ApplicationStatus; label: string}[] = [
           <button class="btn btn-quiet icon-btn" type="button" aria-label="Close" (click)="closeApplication()"><sr-icon name="x" /></button>
         </div>
         <div class="sheet-body stack" style="gap:18px">
-          <div class="row"><sr-status [value]="app.status" />
-            <a *ngIf="app.candidateEmail" class="row small" [href]="'mailto:' + app.candidateEmail"><sr-icon name="mail" />{{ app.candidateEmail }}</a></div>
+          <div class="row between">
+            <div class="row"><sr-status [value]="app.status" />
+              <a *ngIf="app.candidateEmail" class="row small" [href]="'mailto:' + app.candidateEmail"><sr-icon name="mail" />{{ app.candidateEmail }}</a></div>
+            <button class="btn btn-sm btn-primary" type="button" (click)="openCv(app)" [disabled]="busy === 'cv'"><sr-icon name="file" />{{ busy === 'cv' ? 'Opening…' : 'View CV' }}</button>
+          </div>
 
           <div class="stack tight">
             <span class="label">Message from the candidate</span>
@@ -192,8 +195,11 @@ const LANES: {status: ApplicationStatus; label: string}[] = [
 
           <div class="well stack" *ngIf="interviewFor(app) as i; else bookTpl">
             <strong>Interview {{ i.status === 'SCHEDULED' ? 'booked' : (i.status === 'DONE' ? 'completed' : 'cancelled') }}</strong>
-            <span class="small">{{ dateTime(i.scheduledAt) }} · {{ i.durationMinutes }} min</span>
-            <a class="btn btn-sm" routerLink="/interviews" style="justify-self:start">Manage in Interviews</a>
+            <span class="small">{{ dateTime(i.scheduledAt) }} · {{ i.durationMinutes }} min · SmartRecruit video room</span>
+            <div class="row">
+              <a class="btn btn-sm btn-primary" *ngIf="i.status === 'SCHEDULED'" [routerLink]="['/interviews', i.id, 'room']"><sr-icon name="video" />Open the room</a>
+              <a class="btn btn-sm" routerLink="/interviews">Manage in Interviews</a>
+            </div>
           </div>
           <ng-template #bookTpl>
             <form class="well form" *ngIf="app.status !== 'REJECTED' && app.status !== 'UNAVAILABLE' && app.status !== 'HIRED'" (ngSubmit)="book(app)" #bookForm="ngForm">
@@ -202,8 +208,17 @@ const LANES: {status: ApplicationStatus; label: string}[] = [
                 <label class="field"><span>Date and time</span><input type="datetime-local" name="when" [(ngModel)]="booking.when" required [min]="minDate"></label>
                 <label class="field"><span>Duration</span><select name="duration" [(ngModel)]="booking.duration">
                   <option [ngValue]="30">30 minutes</option><option [ngValue]="45">45 minutes</option><option [ngValue]="60">1 hour</option><option [ngValue]="90">1 hour 30</option></select></label>
-                <label class="field full"><span>Meeting link</span><input type="url" name="link" [(ngModel)]="booking.link" required placeholder="https://meet.google.com/…">
-                  <small class="hint">Zoom, Google Meet, Microsoft Teams or Webex. SmartRecruit sends it to the candidate.</small></label>
+                <div class="field full">
+                  <span class="label">Where</span>
+                  <div class="where">
+                    <span class="logo md" data-tone="0" aria-hidden="true"><sr-icon name="video" /></span>
+                    <span><strong>SmartRecruit video room</strong><small>Nothing to install. You and the candidate join from Interviews, with chat and screen sharing.</small></span>
+                  </div>
+                  <button class="link-btn" type="button" *ngIf="!outsideLink" (click)="outsideLink = true" style="justify-self:start">Use a Zoom, Meet, Teams or Webex link instead</button>
+                  <label class="field" *ngIf="outsideLink"><span class="sr-only">Outside meeting link</span>
+                    <input type="url" name="link" [(ngModel)]="booking.link" placeholder="https://meet.google.com/…">
+                    <small class="hint">Optional. The SmartRecruit room stays available too.</small></label>
+                </div>
                 <label class="field full"><span>Notes for the candidate <span class="hint">optional</span></span><textarea name="notes" [(ngModel)]="booking.notes" rows="3" placeholder="Who they will meet, what to prepare."></textarea></label>
               </div>
               <div class="row end"><button class="btn btn-primary" type="submit" [disabled]="busy === 'book' || !bookForm.valid">{{ busy === 'book' ? 'Booking…' : 'Book interview' }}</button></div>
@@ -260,6 +275,7 @@ export class RecruiterComponent implements OnInit {
   editingJobId = '';
   businessEditing = '';
   booking = {when: '', duration: 45, link: '', notes: ''};
+  outsideLink = false;
 
   readonly jobForm = this.fb.nonNullable.group({
     businessId: ['', Validators.required],
@@ -374,7 +390,27 @@ export class RecruiterComponent implements OnInit {
   openApplication(app: Application) {
     this.selected = app;
     this.booking = {when: '', duration: 45, link: '', notes: ''};
+    this.outsideLink = false;
     this.syncUrl();
+  }
+  /** Opens the candidate's CV in a new tab (PDF) or downloads it (Word). */
+  openCv(app: Application) {
+    this.busy = 'cv';
+    const tab = window.open('', '_blank');
+    this.api.applicationCv(app.id).subscribe({
+      next: response => {
+        this.busy = '';
+        const blob = response.body as Blob;
+        const name = /filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec(response.headers.get('Content-Disposition') ?? '')?.[1];
+        if (blob.type === 'application/pdf' && tab) {
+          tab.location.href = URL.createObjectURL(blob);
+        } else {
+          tab?.close();
+          saveBlob(blob, decodeURIComponent(name || `CV - ${app.candidateName || 'candidate'}`));
+        }
+      },
+      error: error => { this.busy = ''; tab?.close(); this.toast.show(apiError(error, 'This CV could not be opened.'), 'error'); }
+    });
   }
   closeApplication() { this.selected = null; this.syncUrl(); }
 
@@ -388,10 +424,10 @@ export class RecruiterComponent implements OnInit {
   }
 
   book(app: Application) {
-    if (!this.booking.when || !this.booking.link) return;
+    if (!this.booking.when) return;
     this.busy = 'book';
     this.interviewApi.create({
-      applicationId: app.id, scheduledAt: new Date(this.booking.when).toISOString(), externalMeetingUrl: this.booking.link.trim(),
+      applicationId: app.id, scheduledAt: new Date(this.booking.when).toISOString(), externalMeetingUrl: this.booking.link.trim() || null,
       durationMinutes: this.booking.duration, notes: this.booking.notes.trim() || undefined
     }).subscribe({
       next: interview => {

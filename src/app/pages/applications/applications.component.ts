@@ -29,7 +29,7 @@ const ACTIVE = ['PENDING', 'REVIEWING', 'INTERVIEW'];
         <dl>
           <div><dt><span class="status wait">Applied</span></dt><dd>The recruiter has your application but hasn't opened it yet.</dd></div>
           <div><dt><span class="status info">In review</span></dt><dd>The recruiter is reading your CV and message.</dd></div>
-          <div><dt><span class="status plum">Interview stage</span></dt><dd>You're invited to an interview. Its time and link are in Interviews.</dd></div>
+          <div><dt><span class="status plum">Interview stage</span></dt><dd>You're invited to an interview. You'll meet in SmartRecruit's video room; the time is in Interviews.</dd></div>
           <div><dt><span class="status ok">Hired</span></dt><dd>The company chose you. Congratulations! They'll contact you about next steps.</dd></div>
           <div><dt><span class="status bad">Not selected</span></dt><dd>The company moved on with other candidates. It's worth applying to similar roles.</dd></div>
           <div><dt><span class="status">Role removed</span></dt><dd>The company deleted the job post, so it can't move forward.</dd></div>
@@ -71,7 +71,7 @@ const ACTIVE = ['PENDING', 'REVIEWING', 'INTERVIEW'];
               <strong>{{ i.status === 'SCHEDULED' ? 'Interview booked' : 'Interview ' + statusLabel(i.status).toLowerCase() }}</strong>
               <span class="small"><sr-icon name="calendar" /> {{ dateTime(i.scheduledAt) }} · {{ i.durationMinutes }} min</span>
               <div class="row" style="margin-top:6px" *ngIf="i.status === 'SCHEDULED'">
-                <a class="btn btn-primary btn-sm" [href]="i.externalMeetingUrl" target="_blank" rel="noopener"><sr-icon name="video" />Meeting link</a>
+                <a class="btn btn-primary btn-sm" [routerLink]="['/interviews', i.id, 'room']"><sr-icon name="video" />Go to the interview room</a>
                 <a class="btn btn-sm" routerLink="/interviews">Manage</a>
               </div>
             </div>

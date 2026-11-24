@@ -31,8 +31,10 @@ const ICONS: Record<string, string> = {
       <div class="sheet" *ngIf="loading"><div class="sheet-pad stack"><div class="skeleton line" *ngFor="let s of [1,2,3,4]"></div></div></div>
 
       <section class="sheet" *ngIf="!loading && shown.length">
+        <ng-container *ngFor="let group of groups">
+        <h2 class="list-group-label">{{ group.label }}</h2>
         <div class="list">
-          <div class="item" *ngFor="let n of shown; trackBy: track" [class.unread]="!n.read" style="align-items:flex-start">
+          <div class="item" *ngFor="let n of group.items; trackBy: track" [class.unread]="!n.read" style="align-items:flex-start">
             <span class="logo md" style="flex:none" aria-hidden="true" [attr.data-tone]="tone(n)"><sr-icon [name]="icon(n)" /></span>
             <div class="item-main">
               <h3>{{ n.title }}</h3>
@@ -46,6 +48,7 @@ const ICONS: Record<string, string> = {
             </div>
           </div>
         </div>
+        </ng-container>
       </section>
 
       <div class="sheet empty" *ngIf="!loading && !error && !shown.length">
@@ -69,6 +72,23 @@ export class NotificationsComponent implements OnInit {
   get unreadCount() { return this.items.filter(n => !n.read).length; }
   get shown() { return this.unreadOnly ? this.items.filter(n => !n.read) : this.items; }
   track(_: number, n: Notification) { return n.id; }
+  /** Today, Yesterday, This week, Earlier. */
+  get groups() {
+    const start = new Date(); start.setHours(0, 0, 0, 0);
+    const day = 86400000;
+    const label = (iso: string) => {
+      const t = new Date(iso).getTime();
+      return t >= start.getTime() ? 'Today' : t >= start.getTime() - day ? 'Yesterday' : t >= start.getTime() - 6 * day ? 'This week' : 'Earlier';
+    };
+    const groups: {label: string; items: Notification[]}[] = [];
+    for (const n of this.shown) {
+      const name = label(n.createdAt);
+      const group = groups.find(g => g.label === name);
+      if (group) group.items.push(n); else groups.push({label: name, items: [n]});
+    }
+    return groups;
+  }
+
   icon(n: Notification) { return ICONS[n.type] ?? 'bell'; }
   /** Colour by subject: applications blue, interviews plum, billing saffron, everything else soft blue. */
   tone(n: Notification) { return ({inbox: 0, calendar: 4, card: 1, check: 2} as Record<string, number>)[this.icon(n)] ?? 3; }
