@@ -8,6 +8,7 @@ import {Business, Invoice, Page, PlanRequest, Subscription, SubscriptionAudience
 import {IdentityApiService} from '../../services/identity-api.service';
 import {RecruitmentApiService} from '../../services/recruitment-api.service';
 import {SubscriptionApiService} from '../../services/subscription-api.service';
+import {ConfirmService} from '../../shared/confirm.service';
 
 @Component({
   standalone: true,
@@ -173,7 +174,7 @@ export class SubscriptionsComponent implements OnInit {
     trialDays: [0, [Validators.min(0), Validators.max(90)]], features: [''], active: [true]
   });
 
-  constructor(private readonly fb: FormBuilder, auth: AuthService, private readonly api: SubscriptionApiService, private readonly identity: IdentityApiService, private readonly recruitment: RecruitmentApiService) {
+  constructor(private readonly confirmer: ConfirmService, private readonly fb: FormBuilder, auth: AuthService, private readonly api: SubscriptionApiService, private readonly identity: IdentityApiService, private readonly recruitment: RecruitmentApiService) {
     this.isAdmin = auth.hasRole('PLATFORM_ADMINISTRATOR');
     this.audience = auth.hasRole('RECRUITER') ? 'RECRUITER' : 'CANDIDATE';
   }
@@ -211,7 +212,10 @@ export class SubscriptionsComponent implements OnInit {
     request.subscribe({next: value => { this.current = value; this.saving = false; this.message = value.pendingPlanCode ? 'Downgrade scheduled for the end of this period.' : 'Subscription updated.'; this.loadBilling(); }, error: error => { this.fail(error); this.saving = false; }});
   }
   renew() { this.perform(() => this.api.renew(this.audience), 'Subscription renewed.'); }
-  cancel() { if (this.current && confirm('Cancel this subscription? Your billing history will remain available.')) this.perform(() => this.api.cancel(this.audience), 'Subscription cancelled.'); }
+  async cancel() {
+    if (!this.current || !(await this.confirmer.ask({title: 'Cancel this subscription?', message: 'Your billing history stays available.', confirm: 'Cancel subscription', cancel: 'Keep subscription', danger: true}))) return;
+    this.perform(() => this.api.cancel(this.audience), 'Subscription cancelled.');
+  }
 
   createPlan() {
     if (this.planForm.invalid) return;

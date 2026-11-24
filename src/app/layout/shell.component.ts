@@ -1,11 +1,11 @@
 import {CommonModule} from '@angular/common';
-import {Component, OnInit} from '@angular/core';
+import {Component, HostListener, OnInit} from '@angular/core';
 import {NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet} from '@angular/router';
 import {filter} from 'rxjs';
 import {AuthService} from '../core/auth.service';
 import {NotificationApiService} from '../services/notification-api.service';
 import {IconComponent} from '../shared/icon.component';
-import {initials, roleLabel} from '../shared/labels';
+import {hue, initials, roleLabel} from '../shared/labels';
 
 interface NavItem { label: string; link: string; icon: string; exact?: boolean; badge?: boolean; }
 
@@ -18,13 +18,13 @@ interface NavItem { label: string; link: string; icon: string; exact?: boolean; 
 
     <!-- visitors: public header only -->
     <ng-container *ngIf="!auth.authenticated(); else workspace">
-      <header class="public-bar">
+      <header class="public-bar" [class.scrolled]="scrolled">
         <a class="brand" routerLink="/jobs" aria-label="SmartRecruit job board">
           <span class="brand-mark" aria-hidden="true">S<i></i></span><span class="brand-name">SmartRecruit</span>
         </a>
         <span class="spacer"></span>
-        <a class="btn btn-quiet" routerLink="/login">Sign in</a>
-        <a class="btn btn-primary" routerLink="/login" [queryParams]="{mode: 'signup'}">Create account</a>
+        <a class="btn btn-on-dark" routerLink="/login" style="border-color:transparent">Sign in</a>
+        <a class="btn btn-sun" routerLink="/login" [queryParams]="{mode: 'signup'}">Create account</a>
       </header>
       <main id="main"><router-outlet /></main>
     </ng-container>
@@ -44,8 +44,8 @@ interface NavItem { label: string; link: string; icon: string; exact?: boolean; 
             </a>
           </nav>
           <div class="sidebar-foot">
-            <a class="who" routerLink="/profile" (click)="navOpen = false" style="color:inherit;text-decoration:none">
-              <span class="avatar" aria-hidden="true">{{ initials }}</span>
+            <a class="who" routerLink="/profile" (click)="navOpen = false">
+              <span class="avatar" aria-hidden="true" [attr.data-tone]="tone">{{ initials }}</span>
               <span class="who-copy"><strong>{{ auth.user()?.fullName || 'Your account' }}</strong><small>{{ role }}</small></span>
             </a>
             <button class="btn btn-quiet btn-sm" type="button" (click)="logout()" style="justify-content:flex-start">
@@ -62,10 +62,10 @@ interface NavItem { label: string; link: string; icon: string; exact?: boolean; 
             </button>
             <span class="spacer"></span>
             <a class="btn btn-quiet btn-sm" *ngIf="!isAdmin" routerLink="/jobs"><sr-icon name="search" />Job board</a>
-            <a class="btn btn-quiet icon-btn" routerLink="/notifications"
-               [attr.aria-label]="unread ? unread + ' unread notifications' : 'Notifications'" style="position:relative">
+            <a class="btn btn-quiet icon-btn bell" routerLink="/notifications"
+               [attr.aria-label]="unread ? unread + ' unread notifications' : 'Notifications'">
               <sr-icon name="bell" />
-              <span *ngIf="unread" style="position:absolute;top:7px;right:8px;width:8px;height:8px;border-radius:50%;background:var(--saffron)"></span>
+              <span class="bell-dot" *ngIf="unread"></span>
             </a>
           </header>
           <main class="content" id="main"><router-outlet /></main>
@@ -77,6 +77,10 @@ interface NavItem { label: string; link: string; icon: string; exact?: boolean; 
 export class ShellComponent implements OnInit {
   unread = 0;
   navOpen = false;
+  scrolled = false;
+
+  @HostListener('window:scroll')
+  onScroll() { this.scrolled = window.scrollY > 8; }
 
   constructor(public auth: AuthService, private readonly router: Router, private readonly notifications: NotificationApiService) {
     this.router.events.pipe(filter(event => event instanceof NavigationEnd)).subscribe(() => this.refreshUnread());
@@ -90,6 +94,7 @@ export class ShellComponent implements OnInit {
   get isAdmin() { return this.auth.hasRole('PLATFORM_ADMINISTRATOR'); }
   get role() { return roleLabel(this.auth.user()?.role || this.auth.roles()[0]); }
   get initials() { return initials(this.auth.user()?.fullName || 'S R'); }
+  get tone() { return hue(this.auth.user()?.fullName); }
 
   private groupsKey = '';
   private groupsCache: {title: string; items: NavItem[]}[] = [];

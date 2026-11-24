@@ -14,7 +14,7 @@ const STAGES = [
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <ol class="track" [class.stopped]="stopped" [attr.aria-label]="'Application stage: ' + current">
+    <ol class="track" [class.stopped]="stopped" [class.hired]="status === 'HIRED'" [attr.aria-label]="'Application stage: ' + current">
       <li *ngFor="let stage of stages; let i = index" [class.done]="i < index" [class.now]="i === index"
           [attr.aria-current]="i === index ? 'step' : null">
         <i aria-hidden="true"></i>{{ i === index && stopped ? stopLabel : stage.label }}

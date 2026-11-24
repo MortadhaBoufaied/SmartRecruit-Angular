@@ -9,7 +9,8 @@ import { IdentityApiService } from '../../services/identity-api.service';
 import { RecruitmentApiService } from '../../services/recruitment-api.service';
 import { IconComponent } from '../../shared/icon.component';
 import { StatusComponent } from '../../shared/status.component';
-import { accountLabel, statusTone, roleLabel as roleName } from '../../shared/labels';
+import { accountLabel, hue, statusTone, roleLabel as roleName } from '../../shared/labels';
+import {ConfirmService} from '../../shared/confirm.service';
 
 type AdminTab = 'overview' | 'users' | 'recruiters' | 'businesses' | 'jobs';
 interface Section<T> { data: T; error: string; }
@@ -52,7 +53,7 @@ interface Section<T> { data: T; error: string; }
         <div class="grid two" style="align-items:start">
           <section class="sheet"><div class="sheet-head"><h2>Newest accounts</h2><button class="btn btn-quiet btn-sm" (click)="setTab('users')">All users</button></div>
             <div class="list"><div class="item" *ngFor="let u of newestUsers">
-              <span class="avatar" aria-hidden="true">{{ initials(u.fullName) }}</span>
+              <span class="avatar" aria-hidden="true" [attr.data-tone]="hue(u.fullName)">{{ initials(u.fullName) }}</span>
               <div class="item-main"><h3>{{ u.fullName }}</h3><small>{{ roleLabel(u.role) }} · {{ u.email }}</small></div>
               <span class="status" [ngClass]="tone(u.status)">{{ account(u) }}</span></div></div></section>
           <section class="sheet"><div class="sheet-head"><h2>Latest job posts</h2><button class="btn btn-quiet btn-sm" (click)="setTab('jobs')">All jobs</button></div>
@@ -75,7 +76,7 @@ interface Section<T> { data: T; error: string; }
         <div class="table-wrap">
           <table><thead><tr><th>Person</th><th>Role</th><th>Status</th><th>Joined</th><th></th></tr></thead>
             <tbody><tr *ngFor="let u of filteredUsers; trackBy: trackUser">
-              <td><div class="row" style="flex-wrap:nowrap"><span class="avatar" aria-hidden="true">{{ initials(u.fullName) }}</span><div><div class="cell-title">{{ u.fullName }}</div><small>{{ u.email }}</small></div></div></td>
+              <td><div class="row" style="flex-wrap:nowrap"><span class="avatar" aria-hidden="true" [attr.data-tone]="hue(u.fullName)">{{ initials(u.fullName) }}</span><div><div class="cell-title">{{ u.fullName }}</div><small>{{ u.email }}</small></div></div></td>
               <td>{{ roleLabel(u.role) }}</td>
               <td><span class="status" [ngClass]="tone(u.status)">{{ account(u) }}</span></td>
               <td><small>{{ u.createdAt | date:'d MMM y' }}</small></td>
@@ -93,7 +94,7 @@ interface Section<T> { data: T; error: string; }
           <div class="sheet-head"><div><h2>Waiting for review</h2><p>Open the proof of employment, then approve or reject. The recruiter can sign in once approved.</p></div></div>
           <div class="list" *ngIf="pending.length; else noPending">
             <div class="item" *ngFor="let u of pending">
-              <span class="avatar" aria-hidden="true">{{ initials(u.fullName) }}</span>
+              <span class="avatar" aria-hidden="true" [attr.data-tone]="hue(u.fullName)">{{ initials(u.fullName) }}</span>
               <div class="item-main"><h3>{{ u.fullName }}</h3><small>{{ u.email }} · requested {{ u.createdAt | date:'d MMM y' }}</small></div>
               <div class="row">
                 <button class="btn btn-sm" (click)="proof(u)" [disabled]="busyId === u.id"><sr-icon name="file" />Proof</button>
@@ -191,7 +192,7 @@ export class AdminComponent implements OnInit {
   readonly myId: string;
   form = this.fb.nonNullable.group({ ownerUserId: ['', Validators.required], name: ['', [Validators.required, Validators.maxLength(180)]], description: [''], website: [''], industry: [''], address: [''], city: [''], country: [''], status: ['ACTIVE'] });
 
-  constructor(private readonly fb: FormBuilder, private readonly identity: IdentityApiService, private readonly recruitment: RecruitmentApiService,
+  constructor(private readonly confirmer: ConfirmService, private readonly fb: FormBuilder, private readonly identity: IdentityApiService, private readonly recruitment: RecruitmentApiService,
               private readonly route: ActivatedRoute, private readonly router: Router) {
     this.myId = (() => { try { const t = sessionStorage.getItem('smartrecruit.access_token'); return t ? JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).user_id ?? '' : ''; } catch { return ''; } })();
   }
@@ -232,6 +233,7 @@ export class AdminComponent implements OnInit {
   roleLabel(role: string) { return roleName(role); }
   statusLabel(status: string) { return status.charAt(0) + status.slice(1).toLowerCase(); }
   statusClass(status: string) { return status === 'ACTIVE' ? 'success' : status === 'PENDING' ? 'warning' : status === 'REJECTED' ? 'danger' : 'neutral'; }
+  readonly hue = hue;
   initials(name: string) { return (name || '?').split(/\s+/).slice(0,2).map(part => part[0]?.toUpperCase()).join(''); }
   userName(id: string) { const u = this.users.find(x => x.id === id); return u ? u.fullName : `User ${id?.slice(0,8)}`; }
   ownerName(id: string) { const owner = this.users.find(user => user.id === id); return owner ? `${owner.fullName} · ${owner.email}` : `Owner ${id.slice(0,8)}`; }
@@ -266,8 +268,8 @@ export class AdminComponent implements OnInit {
     this.busyId = user.id; this.error = '';
     this.identity.approve(user.id).subscribe({ next: updated => { Object.assign(user, updated); this.busyId = ''; this.flash(`${user.fullName} can now use recruiter tools.`); }, error: error => { this.error = apiError(error, 'Could not approve this recruiter.'); this.busyId = ''; } });
   }
-  reject(user: UserView) {
-    if (this.busyId || !confirm(`Reject the recruiter request from ${user.fullName}?`)) return;
+  async reject(user: UserView) {
+    if (this.busyId || !(await this.confirmer.ask({title: `Reject the request from ${user.fullName}?`, message: 'They will not be able to sign in as a recruiter.', confirm: 'Reject request', danger: true}))) return;
     this.busyId = user.id; this.error = '';
     this.identity.reject(user.id).subscribe({ next: updated => { Object.assign(user, updated); this.busyId = ''; this.flash('Recruiter request rejected.'); }, error: error => { this.error = apiError(error, 'Could not reject this recruiter.'); this.busyId = ''; } });
   }
@@ -291,8 +293,8 @@ export class AdminComponent implements OnInit {
     const value = this.form.getRawValue();
     this.recruitment.createBusiness({...value, name: value.name.trim()} as Partial<Business>).subscribe({ next: business => { this.busyId = ''; this.businesses = [business, ...this.businesses]; this.form.reset({ownerUserId:'',name:'',description:'',website:'',industry:'',address:'',city:'',country:'',status:'ACTIVE'}); this.flash('Business profile created.'); }, error: error => { this.error = apiError(error, 'Could not create the business profile.'); this.busyId = ''; } });
   }
-  removeBusiness(business: Business) {
-    if (this.busyId || !confirm(`Deactivate ${business.name}? Its open roles close and its recruiter can no longer post under it.`)) return;
+  async removeBusiness(business: Business) {
+    if (this.busyId || !(await this.confirmer.ask({title: `Deactivate ${business.name}?`, message: 'Its open roles close and its recruiter can no longer post under it.', confirm: 'Deactivate company', danger: true}))) return;
     this.busyId = business.id; this.error = '';
     this.recruitment.deactivateBusiness(business.id).subscribe({ next: () => { business.status = 'INACTIVE'; this.busyId = ''; this.flash(`${business.name} deactivated.`); }, error: error => { this.error = apiError(error, 'Could not deactivate this business.'); this.busyId = ''; } });
   }
@@ -301,8 +303,8 @@ export class AdminComponent implements OnInit {
     this.busyId = business.id;
     this.recruitment.updateBusiness(business.id, {status: 'ACTIVE'}).subscribe({ next: updated => { Object.assign(business, updated); this.busyId = ''; this.flash(`${business.name} reactivated.`); }, error: error => { this.error = apiError(error, 'Could not reactivate this business.'); this.busyId = ''; } });
   }
-  closeJob(job: Job) {
-    if (this.busyId || !confirm(`Close “${job.title}”? It will disappear from public search.`)) return;
+  async closeJob(job: Job) {
+    if (this.busyId || !(await this.confirmer.ask({title: `Close “${job.title}”?`, message: 'It will disappear from public search.', confirm: 'Close role'}))) return;
     this.busyId = job.id;
     this.recruitment.adminCloseJob(job.id).subscribe({ next: updated => { Object.assign(job, updated); this.busyId = ''; this.flash('Offer closed.'); }, error: error => { this.error = apiError(error, 'Could not close this offer.'); this.busyId = ''; } });
   }

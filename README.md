@@ -31,10 +31,12 @@ Production build: `ng build --configuration production` (output in `dist/smartre
 
 ## Design system
 
-"Olive and saffron, on paper": pages are white sheets on a limestone background.
+"Sidi Bou Saïd": olive, saffron and door blue, on paper. Pages are white sheets on a limestone background.
 
-- Colors: olive `#4a5a23` for actions, ink `#1e2416` for text, leaf `#e6ebd5` for soft fills, limestone `#f1f2ec` background, saffron `#d98e04` only for fit and progress.
+- Colors: door blue `#0b63c4` for every action (buttons, links, focus, active navigation, tabs), saffron `#d98e04` / sun `#f5b72a` for fit, progress and what is new, olive `#4a5a23` for growth and success, ink `#1e2416` for text, limestone `#f1f2ec` background. Key figures each carry their own colour (blue, saffron, olive, plum).
+- Motif: the arch of a Sidi Bou Saïd door. The brand mark, company tiles and empty states are arches; the job board, sign-in, overview and 404 pages show the blue door illustration (`sr-door`).
 - Type: Schibsted Grotesk for the interface; Source Serif 4 for document-like text (job descriptions, CV feedback, messages).
 - Signature element: the hiring stage track (`sr-stage-track`), Applied → In review → Interview → Hired.
-- Tokens and components live in `src/styles.scss`; shared pieces in `src/app/shared` (icons, status labels, stage track, wording helpers).
+- Tokens and components live in `src/styles.scss`; shared pieces in `src/app/shared` (icons, status labels, stage track, door illustration, confirm dialog, wording helpers).
+- UX helpers: in-app confirm dialogs for destructive actions, password show/hide with a strength meter, `/` focuses the job search, a sticky Apply bar on phones, a set-up checklist on the overview.
 - Accessibility: visible focus ring, labels on every field, `prefers-reduced-motion` respected, layouts down to 320 px.

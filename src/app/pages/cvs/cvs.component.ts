@@ -8,6 +8,7 @@ import {CandidateCv, CvAnalysis, JobRecommendation} from '../../models/api.model
 import {CvApiService} from '../../services/cv-api.service';
 import {IconComponent} from '../../shared/icon.component';
 import {dateOnly, saveBlob} from '../../shared/labels';
+import {ConfirmService} from '../../shared/confirm.service';
 
 @Component({
   standalone: true,
@@ -35,7 +36,7 @@ import {dateOnly, saveBlob} from '../../shared/labels';
             <div class="skeleton block" *ngIf="loading"></div>
             <div class="list" *ngIf="!loading && cvs.length" style="border:1px solid var(--line);border-radius:var(--r-md)">
               <div class="item" *ngFor="let cv of cvs; trackBy: track" [class.selected]="cv.id === checkedCvId">
-                <span class="tag" style="font-weight:700">{{ fileType(cv.originalFilename) }}</span>
+                <span class="logo md" style="font-size:.72rem" aria-hidden="true" [attr.data-tone]="fileType(cv.originalFilename) === 'PDF' ? 0 : 3">{{ fileType(cv.originalFilename) }}</span>
                 <div class="item-main"><h3 style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ cv.originalFilename }}</h3>
                   <small>{{ size(cv.sizeBytes) }} · added {{ dateOnly(cv.uploadedAt) }}</small></div>
                 <div class="row" style="flex-wrap:nowrap">
@@ -65,11 +66,11 @@ import {dateOnly, saveBlob} from '../../shared/labels';
                   <strong>{{ verdict(a.score) }}</strong></div>
                 <div class="fit-bar"><b [style.width.%]="a.score"></b></div>
               </div>
-              <div class="stack tight" *ngIf="a.skills.length"><span class="label">Skills found in your CV</span><div class="tags"><span class="tag" *ngFor="let s of a.skills">{{ s }}</span></div></div>
+              <div class="stack tight" *ngIf="a.skills.length"><span class="label">Skills found in your CV</span><div class="tags"><span class="tag sea" *ngFor="let s of a.skills">{{ s }}</span></div></div>
               <div class="stack tight" *ngIf="a.matchedKeywords.length"><span class="label">Matches the job description</span>
-                <div class="tags"><span class="tag" style="border-color:#bcd9bf;background:var(--ok-soft);color:var(--ok)" *ngFor="let s of a.matchedKeywords">{{ s }}</span></div></div>
+                <div class="tags"><span class="tag ok" *ngFor="let s of a.matchedKeywords">{{ s }}</span></div></div>
               <div class="stack tight" *ngIf="a.missingKeywords.length"><span class="label">Asked for but missing</span>
-                <div class="tags"><span class="tag" style="border-color:#ecd49a;background:var(--saffron-soft);color:var(--saffron-ink)" *ngFor="let s of a.missingKeywords">{{ s }}</span></div></div>
+                <div class="tags"><span class="tag sun" *ngFor="let s of a.missingKeywords">{{ s }}</span></div></div>
               <div class="stack tight" *ngIf="a.suggestions.length"><span class="label">How to improve it</span>
                 <ul class="prose" style="margin:0;padding-left:20px;font-size:.98rem"><li *ngFor="let s of a.suggestions">{{ s }}</li></ul></div>
             </div>
@@ -82,7 +83,7 @@ import {dateOnly, saveBlob} from '../../shared/labels';
         <div class="list" *ngIf="recommendations.length; else noMatches">
           <a class="item" *ngFor="let r of recommendations" [routerLink]="['/jobs', r.jobId]">
             <div class="item-main"><h3>{{ r.title }}</h3><small>{{ r.location || 'Location not set' }} · {{ r.reason }}</small></div>
-            <div style="width:120px" class="fit"><div class="fit-bar"><b [style.width.%]="r.score"></b></div><small style="text-align:right"><strong>{{ r.score | number:'1.0-0' }}%</strong> match</small></div>
+            <div style="width:120px" class="fit"><div class="fit-bar"><b [style.width.%]="r.score"></b></div><small style="text-align:right"><span class="score-pill" [class.high]="r.score >= 70">{{ r.score | number:'1.0-0' }}%</span> match</small></div>
           </a>
         </div>
         <ng-template #noMatches><div class="sheet-body"><p class="muted">{{ cvs.length ? 'Run a CV check to see matching jobs.' : 'Upload a CV and run a check to see matching jobs.' }}</p></div></ng-template>
@@ -105,7 +106,7 @@ export class CvsComponent implements OnInit {
   error = '';
   returnUrl = '';
 
-  constructor(private readonly api: CvApiService, private readonly toast: ApiStatusService, private readonly route: ActivatedRoute) {}
+  constructor(private readonly confirmer: ConfirmService, private readonly api: CvApiService, private readonly toast: ApiStatusService, private readonly route: ActivatedRoute) {}
 
   ngOnInit() {
     const back = this.route.snapshot.queryParamMap.get('returnUrl');
@@ -161,8 +162,8 @@ export class CvsComponent implements OnInit {
     });
   }
 
-  remove(cv: CandidateCv) {
-    if (!confirm(`Delete "${cv.originalFilename}"? Applications you already sent keep a reference to it.`)) return;
+  async remove(cv: CandidateCv) {
+    if (!(await this.confirmer.ask({title: `Delete “${cv.originalFilename}”?`, message: 'Applications you already sent keep a reference to it.', confirm: 'Delete CV', danger: true}))) return;
     this.busy = cv.id;
     this.api.delete(cv.id).subscribe({
       next: () => {

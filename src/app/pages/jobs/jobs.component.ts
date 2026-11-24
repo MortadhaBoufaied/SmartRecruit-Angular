@@ -1,5 +1,5 @@
 import {CommonModule} from '@angular/common';
-import {Component, OnInit} from '@angular/core';
+import {Component, ElementRef, HostListener, OnInit, ViewChild} from '@angular/core';
 import {FormsModule} from '@angular/forms';
 import {ActivatedRoute, Router, RouterLink} from '@angular/router';
 import {apiError} from '../../core/api-error';
@@ -7,23 +7,23 @@ import {AuthService} from '../../core/auth.service';
 import {Job} from '../../models/api.models';
 import {RecruitmentApiService} from '../../services/recruitment-api.service';
 import {IconComponent} from '../../shared/icon.component';
-import {CONTRACT_TYPES, ago, initials} from '../../shared/labels';
+import {DoorComponent} from '../../shared/door.component';
+import {CONTRACT_TYPES, ago, hue, initials, isNew} from '../../shared/labels';
 
 @Component({
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, IconComponent],
+  imports: [CommonModule, FormsModule, RouterLink, IconComponent, DoorComponent],
   template: `
-    <section class="board-hero" [style.padding-top]="auth.authenticated() ? '8px' : null"
-             [style.border-bottom]="auth.authenticated() ? '0' : null">
+    <section class="board-hero" [class.inset]="auth.authenticated()">
       <div class="board-hero-inner">
-        <h1 *ngIf="!auth.authenticated()">Find work that fits how you want to grow.</h1>
-        <div class="page-head" *ngIf="auth.authenticated()" style="align-items:center">
-          <div><h1>Find jobs</h1><p>Open roles from companies hiring on SmartRecruit.</p></div>
+        <div class="hero-copy">
+          <h1>{{ auth.authenticated() ? 'Find jobs' : 'Find work that fits how you want to grow.' }}</h1>
+          <p class="lede">{{ auth.authenticated() ? 'Open roles from companies hiring on SmartRecruit. Search by skill, city or contract.' : 'Open roles from hiring teams across Tunisia. Browse freely, then apply with your CV in a couple of clicks.' }}</p>
         </div>
-        <p class="lede" *ngIf="!auth.authenticated()">Open roles from hiring teams across Tunisia. Browse freely, then apply with your CV in a couple of clicks.</p>
+        <sr-door />
         <form class="searchbar" role="search" (ngSubmit)="search()">
-          <label><span>Role, skill or company</span>
-            <input name="q" [(ngModel)]="q" placeholder="e.g. Java developer" autocomplete="off"></label>
+          <label><span>Role, skill or company <kbd aria-hidden="true" title="Press / to search">/</kbd></span>
+            <input #queryInput name="q" [(ngModel)]="q" placeholder="e.g. Java developer" autocomplete="off" aria-keyshortcuts="/"></label>
           <label><span>Location</span>
             <input name="location" [(ngModel)]="location" placeholder="Tunis, Sfax, Remote…" autocomplete="off"></label>
           <label><span>Contract</span>
@@ -31,7 +31,7 @@ import {CONTRACT_TYPES, ago, initials} from '../../shared/labels';
               <option value="">Any contract</option>
               <option *ngFor="let type of contractTypes" [value]="type">{{ type }}</option>
             </select></label>
-          <button class="btn btn-primary btn-lg" type="submit"><sr-icon name="search" />Search</button>
+          <button class="btn btn-sun btn-lg" type="submit"><sr-icon name="search" />Search</button>
         </form>
         <div class="quick" role="group" aria-label="Filter by contract">
           <button type="button" *ngFor="let type of contractTypes" [attr.aria-pressed]="contractType === type"
@@ -40,16 +40,17 @@ import {CONTRACT_TYPES, ago, initials} from '../../shared/labels';
       </div>
     </section>
 
-    <section class="board" id="results" aria-live="polite">
+    <section class="board" [class.inset]="auth.authenticated()" id="results" aria-live="polite">
       <div class="row between">
         <p class="muted" *ngIf="!loading && !errorMessage">
-          {{ totalElements === 1 ? '1 open role' : totalElements + ' open roles' }}{{ hasFilters ? ' match your search' : '' }}
+          <strong style="color:var(--ink)">{{ totalElements === 1 ? '1 open role' : totalElements + ' open roles' }}</strong>{{ hasFilters ? ' match your search' : '' }}
         </p>
         <button class="btn btn-quiet btn-sm" type="button" *ngIf="hasFilters" (click)="reset()"><sr-icon name="x" />Clear search</button>
       </div>
 
-      <div class="alert notice" *ngIf="!auth.authenticated()">
-        <p>Browsing as a guest. <a routerLink="/login" [queryParams]="{mode: 'signup'}">Create a free account</a> to apply and follow your applications.</p>
+      <div class="guest-cta" *ngIf="!auth.authenticated()">
+        <p><strong>Browsing as a guest.</strong> Create an account to apply and follow every step of your applications.</p>
+        <a class="btn btn-primary btn-sm" routerLink="/login" [queryParams]="{mode: 'signup'}">Create an account</a>
       </div>
 
       <div class="alert error" role="alert" *ngIf="errorMessage">
@@ -57,13 +58,13 @@ import {CONTRACT_TYPES, ago, initials} from '../../shared/labels';
       </div>
 
       <div class="job-list" *ngIf="loading">
-        <div class="job" *ngFor="let s of [1,2,3,4]"><div class="skeleton" style="width:48px;height:48px"></div>
+        <div class="job" *ngFor="let s of [1,2,3,4]"><div class="skeleton" style="width:48px;height:48px;border-radius:24px 24px 8px 8px"></div>
           <div class="stack tight"><div class="skeleton line" style="width:40%"></div><div class="skeleton line" style="width:70%"></div></div><span></span></div>
       </div>
 
       <div class="job-list" *ngIf="!loading && jobs.length">
         <a class="job" *ngFor="let job of jobs; trackBy: trackJob" [routerLink]="['/jobs', job.id]">
-          <span class="logo" aria-hidden="true">{{ initials(job.businessName || job.title) }}</span>
+          <span class="logo" aria-hidden="true" [attr.data-tone]="hue(job.businessName || job.title)">{{ initials(job.businessName || job.title) }}</span>
           <div style="min-width:0">
             <h3>{{ job.title }}</h3>
             <div class="meta" style="margin-top:4px">
@@ -73,8 +74,9 @@ import {CONTRACT_TYPES, ago, initials} from '../../shared/labels';
             </div>
             <p class="excerpt">{{ job.description }}</p>
           </div>
-          <div class="stack tight" style="justify-items:end">
+          <div class="job-side">
             <span class="status ok" *ngIf="applied.has(job.id)">Applied</span>
+            <span class="badge-new" *ngIf="!applied.has(job.id) && isNew(job.createdAt)">New</span>
             <small>{{ ago(job.createdAt) }}</small>
           </div>
         </a>
@@ -99,6 +101,9 @@ export class JobsComponent implements OnInit {
   readonly contractTypes = CONTRACT_TYPES;
   readonly initials = initials;
   readonly ago = ago;
+  readonly hue = hue;
+  readonly isNew = isNew;
+  @ViewChild('queryInput') queryInput?: ElementRef<HTMLInputElement>;
   q = '';
   location = '';
   contractType = '';
@@ -113,6 +118,16 @@ export class JobsComponent implements OnInit {
 
   constructor(private readonly api: RecruitmentApiService, public readonly auth: AuthService,
               private readonly router: Router, private readonly route: ActivatedRoute) {}
+
+  /** "/" jumps to the search box, unless the person is already typing somewhere. */
+  @HostListener('document:keydown', ['$event'])
+  onKey(event: KeyboardEvent) {
+    const target = event.target as HTMLElement | null;
+    if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (target && (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable)) return;
+    event.preventDefault();
+    this.queryInput?.nativeElement.focus();
+  }
 
   get hasFilters() { return !!(this.q.trim() || this.location.trim() || this.contractType); }
 

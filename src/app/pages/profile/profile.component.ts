@@ -5,7 +5,7 @@ import {apiError} from '../../core/api-error';
 import {ApiStatusService} from '../../core/api-status.service';
 import {AuthService} from '../../core/auth.service';
 import {UserView} from '../../models/api.models';
-import {dateOnly, initials, roleLabel} from '../../shared/labels';
+import {dateOnly, hue, initials, roleLabel} from '../../shared/labels';
 
 @Component({
   standalone: true,
@@ -18,7 +18,7 @@ import {dateOnly, initials, roleLabel} from '../../shared/labels';
 
       <section class="sheet" *ngIf="!loading && user">
         <div class="sheet-head">
-          <div class="row"><span class="avatar lg" aria-hidden="true">{{ initials(user.fullName) }}</span>
+          <div class="row"><span class="avatar lg" aria-hidden="true" [attr.data-tone]="hue(user.fullName)">{{ initials(user.fullName) }}</span>
             <div><h2>{{ user.fullName }}</h2><small>{{ roleLabel(user.role) }} · {{ user.email }}{{ user.createdAt ? ' · member since ' + dateOnly(user.createdAt) : '' }}</small></div></div>
         </div>
         <form class="sheet-body form" [formGroup]="form" (ngSubmit)="save()" novalidate>
@@ -43,7 +43,8 @@ import {dateOnly, initials, roleLabel} from '../../shared/labels';
   `
 })
 export class ProfileComponent implements OnInit {
-  readonly initials = initials; readonly roleLabel = roleLabel; readonly dateOnly = dateOnly;
+  readonly initials = initials;
+  readonly hue = hue; readonly roleLabel = roleLabel; readonly dateOnly = dateOnly;
   user: UserView | null = null;
   loading = true;
   saving = false;

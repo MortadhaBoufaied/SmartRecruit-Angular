@@ -9,8 +9,9 @@ import {AuthService} from '../../core/auth.service';
 import {Interview} from '../../models/api.models';
 import {InterviewApiService} from '../../services/interview-api.service';
 import {IconComponent} from '../../shared/icon.component';
-import {dateTime} from '../../shared/labels';
+import {dateTime, dayLabel} from '../../shared/labels';
 import {StatusComponent} from '../../shared/status.component';
+import {ConfirmService} from '../../shared/confirm.service';
 
 type Panel = {id: string; kind: 'reschedule' | 'edit'} | null;
 
@@ -36,7 +37,7 @@ type Panel = {id: string; kind: 'reschedule' | 'edit'} | null;
 
       <section class="sheet" *ngIf="!loading && shown.length">
         <article class="day" *ngFor="let i of shown; trackBy: track">
-          <div class="date-chip" aria-hidden="true"><span>{{ i.scheduledAt | date:'EEE' }}</span><b>{{ i.scheduledAt | date:'d' }}</b><span>{{ i.scheduledAt | date:'MMM' }}</span></div>
+          <div class="date-chip" [class.soon]="isSoon(i)" [class.past]="i.status !== 'SCHEDULED'" aria-hidden="true"><span>{{ i.scheduledAt | date:'EEE' }}</span><b>{{ i.scheduledAt | date:'d' }}</b><span>{{ i.scheduledAt | date:'MMM' }}</span></div>
           <div class="stack">
             <div class="row between" style="align-items:flex-start">
               <div class="stack tight">
@@ -44,6 +45,7 @@ type Panel = {id: string; kind: 'reschedule' | 'edit'} | null;
                 <div class="meta">
                   <span *ngIf="isRecruiter && i.jobTitle"><sr-icon name="briefcase" />{{ i.jobTitle }}</span>
                   <span><sr-icon name="clock" />{{ i.scheduledAt | date:'HH:mm' }}, {{ i.durationMinutes }} min</span>
+                  <span class="badge-new" *ngIf="isSoon(i)">{{ dayLabel(i.scheduledAt) }}</span>
                 </div>
               </div>
               <sr-status [value]="i.status" />
@@ -102,6 +104,9 @@ type Panel = {id: string; kind: 'reschedule' | 'edit'} | null;
 })
 export class InterviewsComponent implements OnInit {
   readonly dateTime = dateTime;
+  readonly dayLabel = dayLabel;
+  /** Scheduled within the next 24 hours. */
+  isSoon(i: Interview) { const t = new Date(i.scheduledAt).getTime() - Date.now(); return i.status === 'SCHEDULED' && t >= -3600000 && t < 86400000; }
   items: Interview[] = [];
   view: 'upcoming' | 'past' = 'upcoming';
   loading = true;
@@ -110,7 +115,7 @@ export class InterviewsComponent implements OnInit {
   panel: Panel = null;
   form = {when: '', duration: 45, link: '', notes: ''};
 
-  constructor(public readonly api: InterviewApiService, private readonly auth: AuthService, private readonly toast: ApiStatusService) {}
+  constructor(private readonly confirmer: ConfirmService, public readonly api: InterviewApiService, private readonly auth: AuthService, private readonly toast: ApiStatusService) {}
 
   get isRecruiter() { return this.auth.hasRole('RECRUITER'); }
   get upcoming() { return this.items.filter(i => i.status === 'SCHEDULED').sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt)); }
@@ -146,8 +151,8 @@ export class InterviewsComponent implements OnInit {
     }
   }
 
-  cancel(i: Interview) {
-    if (!confirm('Cancel this interview? The other person will be notified.')) return;
+  async cancel(i: Interview) {
+    if (!(await this.confirmer.ask({title: 'Cancel this interview?', message: 'The other person will be notified.', confirm: 'Cancel interview', cancel: 'Keep interview', danger: true}))) return;
     this.act(i, this.isRecruiter ? this.api.cancelByRecruiter(i.id) : this.api.cancelByCandidate(i.id), 'Interview cancelled.');
   }
 

@@ -3,44 +3,49 @@ import {Component, OnInit} from '@angular/core';
 import {Router, RouterLink} from '@angular/router';
 import {catchError, forkJoin, Observable, of} from 'rxjs';
 import {AuthService} from '../../core/auth.service';
-import {Application, CandidateCv, Interview, Job, JobRecommendation} from '../../models/api.models';
+import {Application, Business, CandidateCv, Interview, Job, JobRecommendation} from '../../models/api.models';
 import {CvApiService} from '../../services/cv-api.service';
 import {InterviewApiService} from '../../services/interview-api.service';
 import {RecruitmentApiService} from '../../services/recruitment-api.service';
 import {IconComponent} from '../../shared/icon.component';
-import {ago, dateTime, initials} from '../../shared/labels';
+import {DoorComponent} from '../../shared/door.component';
+import {ago, dateTime, dayLabel, hue, initials} from '../../shared/labels';
 import {StageTrackComponent} from '../../shared/stage-track.component';
 import {StatusComponent} from '../../shared/status.component';
+
+interface Step { title: string; hint: string; done: boolean; action?: string; link?: string; params?: Record<string, string | number>; }
 
 /** A failing service shows an empty section instead of breaking the whole overview. */
 function soft<T>(source: Observable<T>, fallback: T): Observable<T> { return source.pipe(catchError(() => of(fallback))); }
 
 @Component({
   standalone: true,
-  imports: [CommonModule, RouterLink, IconComponent, StatusComponent, StageTrackComponent],
+  imports: [CommonModule, RouterLink, IconComponent, StatusComponent, StageTrackComponent, DoorComponent],
   template: `
     <div class="page">
-      <div class="page-head">
-        <div>
-          <h1>{{ greeting }}, {{ firstName }}</h1>
-          <p *ngIf="isCandidate">{{ candidateSummary }}</p>
-          <p *ngIf="isRecruiter">{{ recruiterSummary }}</p>
+      <section class="welcome" aria-labelledby="welcome-title">
+        <div class="welcome-copy">
+          <h1 id="welcome-title">{{ greeting }}, {{ firstName }}</h1>
+          <p *ngIf="isCandidate">{{ loading ? 'Gathering your applications and interviews…' : candidateSummary }}</p>
+          <p *ngIf="isRecruiter">{{ loading ? 'Gathering your roles and applicants…' : recruiterSummary }}</p>
+          <div class="page-actions">
+            <ng-container *ngIf="isCandidate">
+              <a class="btn btn-sun" routerLink="/jobs"><sr-icon name="search" />Find jobs</a>
+              <a class="btn btn-on-dark" routerLink="/applications">My applications</a>
+            </ng-container>
+            <ng-container *ngIf="isRecruiter">
+              <a class="btn btn-sun" routerLink="/recruiter" [queryParams]="{new: 1}"><sr-icon name="plus" />Post a job</a>
+              <a class="btn btn-on-dark" routerLink="/recruiter" [queryParams]="{view: 'pipeline'}">Open pipeline</a>
+            </ng-container>
+          </div>
         </div>
-        <div class="page-actions">
-          <a class="btn btn-primary" *ngIf="isCandidate" routerLink="/jobs"><sr-icon name="search" />Find jobs</a>
-          <a class="btn btn-primary" *ngIf="isRecruiter" routerLink="/recruiter" [queryParams]="{new: 1}"><sr-icon name="plus" />Post a job</a>
-        </div>
-      </div>
+        <sr-door />
+      </section>
 
       <div class="figures" *ngIf="loading"><div class="figure" *ngFor="let s of [1,2,3,4]"><div class="skeleton line" style="width:40%;height:26px"></div><div class="skeleton line" style="width:70%"></div></div></div>
 
       <!-- ============================== candidate -->
       <ng-container *ngIf="!loading && isCandidate">
-        <div class="alert notice" *ngIf="!cvs.length">
-          <p><strong>Upload your CV to start applying.</strong> It also unlocks job matches based on your skills.</p>
-          <a class="btn btn-sm btn-primary" routerLink="/cvs">Upload a CV</a>
-        </div>
-
         <div class="figures">
           <a class="figure" routerLink="/applications"><b>{{ active }}</b><span>Applications in progress</span></a>
           <a class="figure accent" routerLink="/interviews"><b>{{ upcoming.length }}</b><span>Upcoming interviews</span></a>
@@ -68,10 +73,11 @@ function soft<T>(source: Observable<T>, fallback: T): Observable<T> { return sou
           </section>
 
           <div class="stack">
+            <ng-container *ngTemplateOutlet="checklist; context: {$implicit: candidateSteps}" />
             <section class="sheet" aria-labelledby="next-title">
               <div class="sheet-head"><h2 id="next-title">Next interview</h2></div>
               <div class="sheet-body stack" *ngIf="upcoming[0] as next; else noInterview">
-                <h3>{{ next.jobTitle || 'Interview' }}</h3>
+                <div class="row"><h3 class="grow">{{ next.jobTitle || 'Interview' }}</h3><span class="badge-new" *ngIf="isSoon(next.scheduledAt)">{{ dayLabel(next.scheduledAt) }}</span></div>
                 <div class="meta" style="display:grid;gap:6px">
                   <span><sr-icon name="calendar" />{{ dateTime(next.scheduledAt) }}</span>
                   <span><sr-icon name="clock" />{{ next.durationMinutes }} minutes</span>
@@ -87,7 +93,7 @@ function soft<T>(source: Observable<T>, fallback: T): Observable<T> { return sou
                 <a class="item" *ngFor="let rec of recommendations.slice(0, 4)" [routerLink]="['/jobs', rec.jobId]">
                   <div class="item-main"><h3>{{ rec.title }}</h3><small>{{ rec.location || 'Location not set' }}</small>
                     <div class="fit-bar" style="margin-top:6px"><b [style.width.%]="rec.score"></b></div></div>
-                  <strong style="color:var(--saffron-ink)">{{ rec.score | number:'1.0-0' }}%</strong>
+                  <span class="score-pill" [class.high]="rec.score >= 70">{{ rec.score | number:'1.0-0' }}%</span>
                 </a>
               </div>
               <ng-template #noMatch><div class="sheet-body"><p class="muted">{{ cvs.length ? 'Run a CV check to get matches based on your skills.' : 'Matches appear once you upload a CV and run a CV check.' }}</p>
@@ -111,7 +117,7 @@ function soft<T>(source: Observable<T>, fallback: T): Observable<T> { return sou
             <div class="sheet-head"><h2 id="review-title">Waiting for your review</h2><a class="btn btn-quiet btn-sm" routerLink="/recruiter" [queryParams]="{view: 'pipeline'}">Open pipeline</a></div>
             <div class="list" *ngIf="toReview.length; else allReviewed">
               <a class="item" *ngFor="let app of toReview" routerLink="/recruiter" [queryParams]="{view: 'pipeline', app: app.id}">
-                <span class="avatar" aria-hidden="true">{{ initials(app.candidateName) }}</span>
+                <span class="avatar" aria-hidden="true" [attr.data-tone]="hue(app.candidateName)">{{ initials(app.candidateName) }}</span>
                 <div class="item-main"><h3>{{ app.candidateName || 'Candidate' }}</h3><small>{{ app.jobTitle }} · applied {{ ago(app.createdAt) }}</small></div>
                 <sr-status [value]="app.status" />
               </a>
@@ -125,10 +131,12 @@ function soft<T>(source: Observable<T>, fallback: T): Observable<T> { return sou
           </section>
 
           <div class="stack">
+            <ng-container *ngTemplateOutlet="checklist; context: {$implicit: recruiterSteps}" />
             <section class="sheet" aria-labelledby="soon-title">
               <div class="sheet-head"><h2 id="soon-title">Coming up</h2><a class="btn btn-quiet btn-sm" routerLink="/interviews">Calendar</a></div>
               <div class="list" *ngIf="upcoming.length; else nothingSoon">
                 <div class="item" *ngFor="let i of upcoming.slice(0, 4)">
+                  <div class="date-chip" [class.soon]="isSoon(i.scheduledAt)" style="width:48px;flex:none;padding:5px 0" aria-hidden="true"><b style="font-size:1.1rem">{{ i.scheduledAt | date:'d' }}</b><span>{{ i.scheduledAt | date:'MMM' }}</span></div>
                   <div class="item-main"><h3>{{ i.candidateName || 'Candidate' }}</h3><small>{{ i.jobTitle }} · {{ dateTime(i.scheduledAt) }}</small></div>
                   <span class="status wait" *ngIf="i.pendingDelayRequest">New time asked</span>
                 </div>
@@ -148,6 +156,23 @@ function soft<T>(source: Observable<T>, fallback: T): Observable<T> { return sou
           </div>
         </div>
       </ng-container>
+
+      <ng-template #checklist let-steps>
+        <section class="sheet" *ngIf="!loading && doneCount(steps) < steps.length" aria-labelledby="steps-title">
+          <div class="sheet-head" style="display:grid;gap:10px">
+            <div class="row between"><h2 id="steps-title">Get set up</h2><small><strong style="color:var(--sea-deep)">{{ doneCount(steps) }} of {{ steps.length }}</strong> done</small></div>
+            <div class="steps-meter" [style.--n]="steps.length" aria-hidden="true"><i *ngFor="let st of steps" [class.on]="st.done"></i></div>
+          </div>
+          <div class="list">
+            <div class="step" *ngFor="let st of steps; let i = index" [class.done]="st.done" [class.next]="i === firstOpen(steps)">
+              <span class="step-mark" aria-hidden="true"><sr-icon name="check" /></span>
+              <div class="item-main"><h3>{{ st.title }}</h3><small *ngIf="!st.done">{{ st.hint }}</small></div>
+              <a class="btn btn-sm" *ngIf="!st.done && st.link" [class.btn-primary]="i === firstOpen(steps)" [routerLink]="st.link" [queryParams]="st.params || null">{{ st.action }}</a>
+              <span class="sr-only">{{ st.done ? 'Done' : 'To do' }}</span>
+            </div>
+          </div>
+        </section>
+      </ng-template>
     </div>
   `
 })
@@ -155,7 +180,10 @@ export class DashboardComponent implements OnInit {
   readonly ago = ago;
   readonly dateTime = dateTime;
   readonly initials = initials;
+  readonly hue = hue;
+  readonly dayLabel = dayLabel;
   loading = true;
+  businesses: Business[] = [];
   applications: Application[] = [];
   interviews: Interview[] = [];
   cvs: CandidateCv[] = [];
@@ -179,6 +207,28 @@ export class DashboardComponent implements OnInit {
   get toReview() { return this.applications.filter(a => a.status === 'PENDING').slice(0, 6); }
   get openRoles() { return this.jobs.filter(j => j.status === 'OPEN'); }
   get openJobs() { return this.openRoles.length; }
+  /** Within the next 24 hours. */
+  isSoon(iso: string) { const t = new Date(iso).getTime() - Date.now(); return t >= 0 && t < 86400000; }
+  doneCount(steps: Step[]) { return steps.filter(s => s.done).length; }
+  firstOpen(steps: Step[]) { return steps.findIndex(s => !s.done); }
+
+  get candidateSteps(): Step[] {
+    return [
+      {title: 'Upload your CV', hint: 'PDF or Word, up to 10 MB.', done: this.cvs.length > 0, action: 'Upload', link: '/cvs'},
+      {title: 'Check your CV', hint: 'Get a score and job matches based on your skills.', done: this.recommendations.length > 0, action: 'Check', link: '/cvs'},
+      {title: 'Apply to a role', hint: 'Send your CV with a short message.', done: this.applications.length > 0, action: 'Find jobs', link: '/jobs'},
+      {title: 'Get an interview', hint: 'Recruiters book interviews from your application.', done: this.interviews.length > 0}
+    ];
+  }
+  get recruiterSteps(): Step[] {
+    return [
+      {title: 'Describe your company', hint: 'Candidates see it next to every role.', done: this.businesses.length > 0, action: 'Add company', link: '/recruiter', params: {view: 'company'}},
+      {title: 'Post your first role', hint: 'It goes live on the public job board.', done: this.jobs.length > 0, action: 'Post a job', link: '/recruiter', params: {new: 1}},
+      {title: 'Review an application', hint: 'Move a candidate to review, interview or hire.', done: this.applications.some(a => a.status !== 'PENDING'), action: 'Open pipeline', link: '/recruiter', params: {view: 'pipeline'}},
+      {title: 'Book an interview', hint: 'Add a Zoom, Meet or Teams link for the candidate.', done: this.interviews.length > 0, action: 'Book', link: '/recruiter', params: {view: 'pipeline'}}
+    ];
+  }
+
   count(status: string) { return this.applications.filter(a => a.status === status).length; }
 
   get candidateSummary() {
@@ -199,9 +249,10 @@ export class DashboardComponent implements OnInit {
     if (this.isRecruiter) {
       forkJoin({
         jobs: soft(this.recruitment.recruiterJobs(), [] as Job[]),
+        businesses: soft(this.recruitment.recruiterBusinesses(), [] as Business[]),
         applications: soft(this.recruitment.recruiterApplications(), [] as Application[]),
         interviews: soft(this.interviewsApi.recruiter(), [] as Interview[])
-      }).subscribe(r => { this.jobs = r.jobs; this.applications = [...r.applications].sort(byNewest); this.interviews = r.interviews; this.loading = false; });
+      }).subscribe(r => { this.jobs = r.jobs; this.businesses = r.businesses; this.applications = [...r.applications].sort(byNewest); this.interviews = r.interviews; this.loading = false; });
     } else {
       forkJoin({
         applications: soft(this.recruitment.candidateApplications(), [] as Application[]),

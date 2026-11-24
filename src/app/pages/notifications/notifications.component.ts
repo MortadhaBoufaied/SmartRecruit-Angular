@@ -33,7 +33,7 @@ const ICONS: Record<string, string> = {
       <section class="sheet" *ngIf="!loading && shown.length">
         <div class="list">
           <div class="item" *ngFor="let n of shown; trackBy: track" [class.unread]="!n.read" style="align-items:flex-start">
-            <span class="empty-mark" style="width:36px;height:36px;flex:none" aria-hidden="true"><sr-icon [name]="icon(n)" /></span>
+            <span class="logo md" style="flex:none" aria-hidden="true" [attr.data-tone]="tone(n)"><sr-icon [name]="icon(n)" /></span>
             <div class="item-main">
               <h3>{{ n.title }}</h3>
               <p>{{ n.message }}</p>
@@ -70,6 +70,8 @@ export class NotificationsComponent implements OnInit {
   get shown() { return this.unreadOnly ? this.items.filter(n => !n.read) : this.items; }
   track(_: number, n: Notification) { return n.id; }
   icon(n: Notification) { return ICONS[n.type] ?? 'bell'; }
+  /** Colour by subject: applications blue, interviews plum, billing saffron, everything else soft blue. */
+  tone(n: Notification) { return ({inbox: 0, calendar: 4, card: 1, check: 2} as Record<string, number>)[this.icon(n)] ?? 3; }
 
   ngOnInit() { this.load(); }
 

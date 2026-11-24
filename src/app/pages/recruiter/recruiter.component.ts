@@ -9,8 +9,9 @@ import {Application, ApplicationStatus, Business, Interview, Job, JobRequest} fr
 import {InterviewApiService} from '../../services/interview-api.service';
 import {RecruitmentApiService} from '../../services/recruitment-api.service';
 import {IconComponent} from '../../shared/icon.component';
-import {CONTRACT_TYPES, ago, dateOnly, dateTime, initials} from '../../shared/labels';
+import {CONTRACT_TYPES, ago, dateOnly, dateTime, hue, initials} from '../../shared/labels';
 import {StatusComponent} from '../../shared/status.component';
+import {ConfirmService} from '../../shared/confirm.service';
 
 type Tab = 'jobs' | 'pipeline' | 'company';
 const LANES: {status: ApplicationStatus; label: string}[] = [
@@ -90,12 +91,12 @@ const LANES: {status: ApplicationStatus; label: string}[] = [
         </div>
 
         <div class="pipeline" *ngIf="applications.length; else noApplicants">
-          <section class="lane" *ngFor="let lane of lanes" [attr.aria-label]="lane.label">
+          <section class="lane" *ngFor="let lane of lanes" [attr.data-stage]="lane.status" [attr.aria-label]="lane.label">
             <div class="lane-head">{{ lane.label }}<span>{{ inLane(lane.status).length }}</span></div>
             <button type="button" class="card" *ngFor="let app of inLane(lane.status); trackBy: trackById"
-                    style="text-align:left;cursor:pointer;font:inherit;color:inherit" [style.box-shadow]="app.id === selected?.id ? 'inset 0 0 0 2px var(--olive)' : null"
+                    style="text-align:left;cursor:pointer;font:inherit;color:inherit" [class.selected]="app.id === selected?.id"
                     (click)="openApplication(app)">
-              <div class="row" style="flex-wrap:nowrap"><span class="avatar" style="width:28px;height:28px;font-size:.72rem" aria-hidden="true">{{ initials(app.candidateName) }}</span>
+              <div class="row" style="flex-wrap:nowrap"><span class="avatar sm" aria-hidden="true" [attr.data-tone]="hue(app.candidateName)">{{ initials(app.candidateName) }}</span>
                 <h4 class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ app.candidateName || 'Candidate' }}</h4></div>
               <div class="meta"><span>{{ app.jobTitle }}</span></div>
               <div class="meta"><span>{{ ago(app.createdAt) }}</span><span *ngIf="interviewFor(app)" style="color:var(--plum)"><sr-icon name="calendar" />{{ dateTime(interviewFor(app)!.scheduledAt) }}</span></div>
@@ -113,7 +114,7 @@ const LANES: {status: ApplicationStatus; label: string}[] = [
       <ng-container *ngIf="!loading && tab === 'company'">
         <section class="sheet" *ngFor="let b of businesses">
           <div class="sheet-head">
-            <div class="row"><span class="logo" aria-hidden="true">{{ initials(b.name) }}</span>
+            <div class="row"><span class="logo" aria-hidden="true" [attr.data-tone]="hue(b.name)">{{ initials(b.name) }}</span>
               <div><h2>{{ b.name }}</h2><small>{{ b.industry }}{{ b.industry && b.city ? ' · ' : '' }}{{ b.city }}{{ b.city && b.country ? ', ' : '' }}{{ b.country }}</small></div></div>
             <div class="row"><sr-status [value]="b.status" /><button class="btn btn-sm" type="button" (click)="editBusiness(b)">Edit</button></div>
           </div>
@@ -158,7 +159,7 @@ const LANES: {status: ApplicationStatus; label: string}[] = [
     <div class="dialog-backdrop" *ngIf="selected as app" (click)="closeApplication()">
       <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="app-title" (click)="$event.stopPropagation()" (keydown.escape)="closeApplication()">
         <div class="sheet-head">
-          <div class="row"><span class="avatar lg" aria-hidden="true">{{ initials(app.candidateName) }}</span>
+          <div class="row"><span class="avatar lg" aria-hidden="true" [attr.data-tone]="hue(app.candidateName)">{{ initials(app.candidateName) }}</span>
             <div><h2 id="app-title">{{ app.candidateName || 'Candidate' }}</h2><small>Applied for {{ app.jobTitle }} · {{ ago(app.createdAt) }}</small></div></div>
           <button class="btn btn-quiet icon-btn" type="button" aria-label="Close" (click)="closeApplication()"><sr-icon name="x" /></button>
         </div>
@@ -235,6 +236,7 @@ export class RecruiterComponent implements OnInit {
   readonly lanes = LANES;
   readonly contractTypes = CONTRACT_TYPES;
   readonly ago = ago; readonly dateTime = dateTime; readonly dateOnly = dateOnly; readonly initials = initials;
+  readonly hue = hue;
   tab: Tab = 'jobs';
   businesses: Business[] = [];
   jobs: Job[] = [];
@@ -262,12 +264,13 @@ export class RecruiterComponent implements OnInit {
     description: [''], website: [''], industry: [''], address: [''], city: [''], country: ['Tunisia']
   });
 
-  constructor(private readonly fb: FormBuilder, private readonly api: RecruitmentApiService, private readonly interviewApi: InterviewApiService,
+  constructor(private readonly confirmer: ConfirmService, private readonly fb: FormBuilder, private readonly api: RecruitmentApiService, private readonly interviewApi: InterviewApiService,
               private readonly toast: ApiStatusService, private readonly route: ActivatedRoute, private readonly router: Router) {}
 
   ngOnInit() {
     const q = this.route.snapshot.queryParamMap;
     if (q.get('view') === 'pipeline' || q.get('job') || q.get('app')) this.tab = 'pipeline';
+    if (q.get('view') === 'company') this.tab = 'company';
     this.jobFilter = q.get('job') ?? '';
     this.load(() => {
       const appId = q.get('app');
@@ -347,10 +350,10 @@ export class RecruiterComponent implements OnInit {
     });
   }
 
-  removeJob(job: Job) {
+  async removeJob(job: Job) {
     const count = job.applicationCount ?? 0;
     const warning = count ? ` Its ${count} application(s) are kept and marked as removed for the candidates.` : '';
-    if (!confirm(`Delete "${job.title}"? It disappears from the job board.${warning}`)) return;
+    if (!(await this.confirmer.ask({title: `Delete “${job.title}”?`, message: `It disappears from the job board.${warning}`, confirm: 'Delete role', danger: true}))) return;
     this.busy = job.id;
     this.api.deleteJob(job.id).subscribe({
       next: () => { this.busy = ''; this.toast.show(`${job.title} was deleted.`); this.load(); },

@@ -7,7 +7,7 @@ import {Application, Interview} from '../../models/api.models';
 import {InterviewApiService} from '../../services/interview-api.service';
 import {RecruitmentApiService} from '../../services/recruitment-api.service';
 import {IconComponent} from '../../shared/icon.component';
-import {ago, dateOnly, dateTime, initials, statusLabel} from '../../shared/labels';
+import {ago, dateOnly, dateTime, hue, initials, statusLabel} from '../../shared/labels';
 import {StageTrackComponent} from '../../shared/stage-track.component';
 import {StatusComponent} from '../../shared/status.component';
 
@@ -38,7 +38,7 @@ const ACTIVE = ['PENDING', 'REVIEWING', 'INTERVIEW'];
           <div class="list" *ngIf="visible.length; else noneHere">
             <button type="button" class="item" *ngFor="let app of visible; trackBy: track" [class.selected]="app.id === selected?.id"
                     (click)="select(app)" [attr.aria-pressed]="app.id === selected?.id">
-              <span class="logo" style="width:40px;height:40px;font-size:.9rem" aria-hidden="true">{{ initials(app.businessName || app.jobTitle) }}</span>
+              <span class="logo md" aria-hidden="true" [attr.data-tone]="hue(app.businessName || app.jobTitle)">{{ initials(app.businessName || app.jobTitle) }}</span>
               <div class="item-main"><h3>{{ app.jobTitle || 'Role' }}</h3><small>{{ app.businessName }}{{ app.businessName ? ' · ' : '' }}{{ ago(app.updatedAt || app.createdAt) }}</small></div>
               <sr-status [value]="app.status" />
             </button>
@@ -88,7 +88,8 @@ const ACTIVE = ['PENDING', 'REVIEWING', 'INTERVIEW'];
   `
 })
 export class ApplicationsComponent implements OnInit {
-  readonly ago = ago; readonly dateTime = dateTime; readonly dateOnly = dateOnly; readonly initials = initials; readonly statusLabel = statusLabel;
+  readonly ago = ago; readonly dateTime = dateTime; readonly dateOnly = dateOnly; readonly initials = initials;
+  readonly hue = hue; readonly statusLabel = statusLabel;
   readonly filters: {value: Filter; label: string}[] = [{value: 'ACTIVE', label: 'In progress'}, {value: 'CLOSED', label: 'Closed'}, {value: 'ALL', label: 'All'}];
   items: Application[] = [];
   interviews: Interview[] = [];

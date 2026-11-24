@@ -18,7 +18,7 @@ const FUNNEL = ['PENDING', 'REVIEWING', 'INTERVIEW', 'HIRED', 'REJECTED'];
     <div class="page">
       <div class="page-head">
         <div><h1>Analytics</h1><p>How your roles perform and where candidates are in your hiring process.</p></div>
-        <button class="btn" type="button" (click)="exportPdf()" [disabled]="exporting || !overview"><sr-icon name="download" />{{ exporting ? 'Preparing…' : 'Download PDF report' }}</button>
+        <button class="btn btn-primary" type="button" (click)="exportPdf()" [disabled]="exporting || !overview"><sr-icon name="download" />{{ exporting ? 'Preparing…' : 'Download PDF report' }}</button>
       </div>
       <div class="alert error" role="alert" *ngIf="error"><p>{{ error }}</p><button class="btn btn-sm" (click)="load()">Try again</button></div>
       <div class="figures" *ngIf="loading"><div class="figure" *ngFor="let s of [1,2,3,4,5]"><div class="skeleton line" style="height:26px;width:50%"></div></div></div>
@@ -28,7 +28,7 @@ const FUNNEL = ['PENDING', 'REVIEWING', 'INTERVIEW', 'HIRED', 'REJECTED'];
           <div class="figure"><b>{{ o.publishedJobs }}</b><span>Open roles</span></div>
           <div class="figure"><b>{{ o.applications }}</b><span>Applications</span></div>
           <div class="figure"><b>{{ o.interviews }}</b><span>Interviews</span></div>
-          <div class="figure accent"><b>{{ o.hires }}</b><span>Hires</span></div>
+          <div class="figure"><b>{{ o.hires }}</b><span>Hires</span></div>
           <div class="figure"><b>{{ rate(o) }}</b><span>Applications that led to a hire</span></div>
         </div>
 
@@ -38,7 +38,7 @@ const FUNNEL = ['PENDING', 'REVIEWING', 'INTERVIEW', 'HIRED', 'REJECTED'];
             <div class="sheet-body bars" *ngIf="o.applications; else noData">
               <div class="bar-row" *ngFor="let s of funnel">
                 <span>{{ label(s) }}</span>
-                <div class="bar" role="img" [attr.aria-label]="label(s) + ': ' + count(o, s)"><b [style.width.%]="share(o, s)" [style.background]="s === 'HIRED' ? 'var(--saffron)' : s === 'REJECTED' ? 'var(--line-strong)' : null"></b></div>
+                <div class="bar" role="img" [attr.aria-label]="label(s) + ': ' + count(o, s)"><b [style.width.%]="share(o, s)" [style.background]="stageColor(s)"></b></div>
                 <span class="num">{{ count(o, s) }}</span>
               </div>
             </div>
@@ -77,6 +77,7 @@ export class AnalyticsComponent implements OnInit {
   ngOnInit() { this.load(); }
 
   get sortedOffers() { return [...this.offers].filter(o => o.status !== 'DELETED').sort((a, b) => b.applications - a.applications); }
+  stageColor(status: string) { return ({PENDING: 'var(--sun)', REVIEWING: 'var(--sea)', INTERVIEW: 'var(--plum)', HIRED: 'var(--ok)', REJECTED: 'var(--line-strong)'} as Record<string, string>)[status] ?? 'var(--sea)'; }
   label(status: string) { return statusLabel(status); }
   count(o: AnalyticsOverview, status: string) { return o.applicationsByStatus?.[status] ?? 0; }
   share(o: AnalyticsOverview, status: string) { const max = Math.max(1, ...FUNNEL.map(s => this.count(o, s))); return this.count(o, status) / max * 100; }

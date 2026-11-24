@@ -7,13 +7,15 @@ import { AuthService } from '../../core/auth.service';
 import { RegisterRequest } from '../../models/api.models';
 import { IconComponent } from '../../shared/icon.component';
 import { StageTrackComponent } from '../../shared/stage-track.component';
+import { DoorComponent } from '../../shared/door.component';
+import { PASSWORD_WORDS, passwordScore } from '../../shared/labels';
 
 type AuthMode = 'login' | 'signup';
 type SignupRole = 'CANDIDATE' | 'RECRUITER';
 
 @Component({
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, RouterLink, IconComponent, StageTrackComponent],
+  imports: [CommonModule, ReactiveFormsModule, RouterLink, IconComponent, StageTrackComponent, DoorComponent],
   template: `
     <div class="auth">
       <section class="auth-side">
@@ -25,7 +27,10 @@ type SignupRole = 'CANDIDATE' | 'RECRUITER';
           <p>Apply with your CV, see exactly where each application stands, and get your interview details in one place.</p>
           <sr-stage-track status="INTERVIEW" />
         </div>
-        <p class="small hide-sm" style="color:rgba(255,255,255,.78)">Hiring teams in Tunis, Sfax and Sousse post their open roles here.</p>
+        <div class="auth-foot">
+          <p>Hiring teams in Tunis, Sfax and Sousse post their open roles here.</p>
+          <sr-door />
+        </div>
       </section>
 
       <main class="auth-main" id="main">
@@ -42,10 +47,13 @@ type SignupRole = 'CANDIDATE' | 'RECRUITER';
               <input type="email" formControlName="email" autocomplete="email" [attr.aria-invalid]="showLoginEmailError">
               <small class="err" *ngIf="showLoginEmailError">Enter a valid email address.</small>
             </label>
-            <label class="field"><span>Password</span>
-              <input type="password" formControlName="password" autocomplete="current-password">
+            <div class="field"><label class="label" for="login-password">Password</label>
+              <div class="pw">
+                <input id="login-password" [type]="showPassword ? 'text' : 'password'" formControlName="password" autocomplete="current-password">
+                <button type="button" (click)="showPassword = !showPassword" [attr.aria-pressed]="showPassword" [attr.aria-label]="showPassword ? 'Hide password' : 'Show password'"><sr-icon [name]="showPassword ? 'eye-off' : 'eye'" /></button>
+              </div>
               <small class="err" *ngIf="loginForm.controls.password.touched && loginForm.controls.password.invalid">Enter your password.</small>
-            </label>
+            </div>
             <div class="alert error" role="alert" *ngIf="errorMessage"><p>{{ errorMessage }}</p></div>
             <button class="btn btn-primary btn-lg btn-block" type="submit" [disabled]="busy">{{ busy ? 'Signing in…' : 'Sign in' }}</button>
           </form>
@@ -73,12 +81,19 @@ type SignupRole = 'CANDIDATE' | 'RECRUITER';
               <small class="err" *ngIf="signupForm.controls.email.touched && signupForm.controls.email.invalid">Enter a valid email address.</small>
             </label>
             <div class="form-grid">
-              <label class="field"><span>Password</span>
-                <input type="password" formControlName="password" autocomplete="new-password" aria-describedby="pw-hint">
-              </label>
+              <div class="field"><label class="label" for="signup-password">Password</label>
+                <div class="pw">
+                  <input id="signup-password" [type]="showPassword ? 'text' : 'password'" formControlName="password" autocomplete="new-password" aria-describedby="pw-hint pw-strength">
+                  <button type="button" (click)="showPassword = !showPassword" [attr.aria-pressed]="showPassword" [attr.aria-label]="showPassword ? 'Hide passwords' : 'Show passwords'"><sr-icon [name]="showPassword ? 'eye-off' : 'eye'" /></button>
+                </div>
+              </div>
               <label class="field"><span>Repeat password</span>
-                <input type="password" formControlName="confirmPassword" autocomplete="new-password">
+                <input [type]="showPassword ? 'text' : 'password'" formControlName="confirmPassword" autocomplete="new-password">
               </label>
+              <div class="full row" style="flex-wrap:nowrap;gap:10px" *ngIf="signupForm.controls.password.value">
+                <div class="strength grow" [ngClass]="'s' + strength" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+                <small id="pw-strength" style="min-width:64px;text-align:right" aria-live="polite">{{ strengthWord }}</small>
+              </div>
               <small class="hint full" id="pw-hint" *ngIf="!(signupForm.controls.password.touched && signupForm.controls.password.invalid) && !(signupForm.controls.confirmPassword.touched && passwordMismatch)">At least 12 characters.</small>
               <small class="err full" *ngIf="signupForm.controls.password.touched && signupForm.controls.password.invalid">Use 12 to 72 characters.</small>
               <small class="err full" *ngIf="signupForm.controls.confirmPassword.touched && passwordMismatch">The passwords don't match.</small>
@@ -112,6 +127,7 @@ export class AuthComponent implements OnInit {
   successMessage = '';
   proof: File | null = null;
   proofError = '';
+  showPassword = false;
 
   readonly loginForm = this.fb.nonNullable.group({
     email: ['', [Validators.required, Validators.email, Validators.maxLength(320)]],
@@ -130,6 +146,8 @@ export class AuthComponent implements OnInit {
     if (this.route.snapshot.queryParamMap.get('mode') === 'signup') this.mode = 'signup';
   }
 
+  get strength() { return passwordScore(this.signupForm.controls.password.value); }
+  get strengthWord() { return PASSWORD_WORDS[this.strength]; }
   get expired() { return this.route.snapshot.queryParamMap.has('expired'); }
   get showLoginEmailError() { const control = this.loginForm.controls.email; return control.touched && control.invalid; }
   get passwordMismatch() { return !!this.signupForm.controls.confirmPassword.value && this.signupForm.controls.password.value !== this.signupForm.controls.confirmPassword.value; }
