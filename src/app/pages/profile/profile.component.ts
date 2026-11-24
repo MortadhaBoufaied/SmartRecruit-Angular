@@ -21,6 +21,13 @@ import {dateOnly, hue, initials, roleLabel} from '../../shared/labels';
           <div class="row"><span class="avatar lg" aria-hidden="true" [attr.data-tone]="hue(user.fullName)">{{ initials(user.fullName) }}</span>
             <div><h2>{{ user.fullName }}</h2><small>{{ roleLabel(user.role) }} · {{ user.email }}{{ user.createdAt ? ' · member since ' + dateOnly(user.createdAt) : '' }}</small></div></div>
         </div>
+        <div class="completeness" [class.done]="completeness.percent === 100">
+          <div class="row between"><strong>{{ completeness.percent === 100 ? 'Your profile is complete' : 'Profile ' + completeness.percent + '% complete' }}</strong>
+            <small *ngIf="completeness.missing.length">Add your {{ completeness.missing.join(', ') }}</small></div>
+          <div class="fit-bar" role="progressbar" aria-label="Profile completeness" [attr.aria-valuenow]="completeness.percent" aria-valuemin="0" aria-valuemax="100">
+            <b [style.width.%]="completeness.percent"></b></div>
+          <small *ngIf="completeness.percent < 100 && user.role === 'CANDIDATE'">Recruiters can reach you faster with a phone number and your city.</small>
+        </div>
         <form class="sheet-body form" [formGroup]="form" (ngSubmit)="save()" novalidate>
           <div class="form-grid">
             <label class="field full"><span>Full name</span><input formControlName="fullName" autocomplete="name">
@@ -53,6 +60,14 @@ export class ProfileComponent implements OnInit {
     fullName: ['', [Validators.required, Validators.maxLength(100)]], phone: ['', Validators.maxLength(32)], address: ['', Validators.maxLength(255)],
     city: ['', Validators.maxLength(100)], country: ['', Validators.maxLength(100)], state: ['', Validators.maxLength(100)], postalCode: ['', Validators.maxLength(32)]
   });
+
+  /** What is filled in right now, including unsaved edits. */
+  get completeness() {
+    const v = this.form.getRawValue();
+    const fields: [string, string][] = [['full name', v.fullName], ['phone', v.phone], ['address', v.address], ['city', v.city], ['country', v.country]];
+    const missing = fields.filter(([, value]) => !value.trim()).map(([label]) => label);
+    return {percent: Math.round(((fields.length - missing.length) / fields.length) * 100), missing};
+  }
 
   constructor(private readonly fb: FormBuilder, private readonly auth: AuthService, private readonly toast: ApiStatusService) {}
 

@@ -62,15 +62,25 @@ import {TipComponent} from '../../shared/tip.component';
             <label class="field" *ngIf="cvs.length > 1"><span>CV</span>
               <select [(ngModel)]="selectedCvId"><option *ngFor="let cv of cvs" [value]="cv.id">{{ cv.originalFilename }}</option></select></label>
             <label class="field"><span>Job description <span class="hint">optional</span></span>
-              <textarea [(ngModel)]="jobDescription" rows="5" style="font-family:var(--serif)" placeholder="Paste the job post you are targeting to compare your CV with it."></textarea></label>
+              <textarea [(ngModel)]="jobDescription" rows="5" style="font-family:var(--serif)" placeholder="Paste the job post you are targeting to compare your CV with it."></textarea>
+              <small class="counter">{{ descriptionWords ? descriptionWords + ' word' + (descriptionWords === 1 ? '' : 's') : 'Leave empty to check your CV on its own' }}</small></label>
             <button class="btn btn-primary" type="button" (click)="check()" [disabled]="!cvs.length || busy === 'check'" style="justify-self:start">
               <sr-icon name="spark" />{{ busy === 'check' ? 'Checking…' : 'Check my CV' }}</button>
 
             <div class="stack" *ngIf="analysis as a" aria-live="polite" style="gap:18px;padding-top:6px;border-top:1px solid var(--line)">
-              <div class="fit">
-                <div class="row" style="align-items:baseline;gap:10px"><span class="fit-score">{{ a.score | number:'1.0-0' }}<small>/100</small></span>
-                  <strong>{{ verdict(a.score) }}</strong></div>
-                <div class="fit-bar"><b [style.width.%]="a.score"></b></div>
+              <div class="score-ring-row">
+                <svg class="score-ring" viewBox="0 0 120 120" role="img" [attr.aria-label]="'Score ' + (a.score | number:'1.0-0') + ' out of 100'"
+                     [attr.data-level]="a.score >= 75 ? 'high' : a.score >= 50 ? 'mid' : 'low'">
+                  <circle cx="60" cy="60" r="52" class="track" />
+                  <circle cx="60" cy="60" r="52" class="value" *ngIf="a.score > 0" [attr.stroke-dasharray]="ring(a.score)" />
+                  <text x="60" y="58" text-anchor="middle" class="num">{{ a.score | number:'1.0-0' }}</text>
+                  <text x="60" y="80" text-anchor="middle" class="of">out of 100</text>
+                </svg>
+                <div class="stack tight">
+                  <strong style="font-size:1.1rem">{{ verdict(a.score) }}</strong>
+                  <p class="small">{{ a.score >= 75 ? 'Recruiter screening will pick up most of what they look for.' : a.score >= 50 ? 'A few changes below would make your CV stand out.' : 'Start with the missing skills and the tips below.' }}</p>
+                  <small *ngIf="a.missingKeywords.length">{{ a.missingKeywords.length }} skill{{ a.missingKeywords.length === 1 ? '' : 's' }} from the job post not found</small>
+                </div>
               </div>
               <div class="stack tight" *ngIf="a.skills.length"><span class="label">Skills found in your CV</span><div class="tags"><span class="tag sea" *ngFor="let s of a.skills">{{ s }}</span></div></div>
               <div class="stack tight" *ngIf="a.matchedKeywords.length"><span class="label">Matches the job description</span>
@@ -124,6 +134,9 @@ export class CvsComponent implements OnInit {
   track(_: number, cv: CandidateCv) { return cv.id; }
   fileType(name: string) { return name.split('.').pop()?.toUpperCase() || 'CV'; }
   size(bytes: number) { return bytes > 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`; }
+  get descriptionWords() { return this.jobDescription.trim() ? this.jobDescription.trim().split(/\s+/).length : 0; }
+  /** Dash pattern for the score ring (circumference of r=52). */
+  ring(score: number) { const c = 2 * Math.PI * 52; return `${(Math.max(0, Math.min(100, score)) / 100) * c} ${c}`; }
   verdict(score: number) { return score >= 75 ? 'Strong match' : score >= 50 ? 'Good start' : 'Needs work'; }
 
   load() {
@@ -155,7 +168,8 @@ export class CvsComponent implements OnInit {
     if (!id) return;
     this.busy = 'check'; this.error = '';
     this.api.scan(id, this.jobDescription.trim()).subscribe({
-      next: result => { this.analysis = result; this.checkedCvId = id; this.busy = ''; this.loadRecommendations(); },
+      next: result => { this.analysis = {...result, score: result.score ?? 0, skills: result.skills ?? [], matchedKeywords: result.matchedKeywords ?? [],
+        missingKeywords: result.missingKeywords ?? [], suggestions: result.suggestions ?? []}; this.checkedCvId = id; this.busy = ''; this.loadRecommendations(); },
       error: error => { this.busy = ''; this.error = apiError(error, 'The CV check could not run.'); }
     });
   }

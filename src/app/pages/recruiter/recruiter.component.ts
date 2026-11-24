@@ -8,6 +8,7 @@ import {ApiStatusService} from '../../core/api-status.service';
 import {Application, ApplicationStatus, Business, Interview, Job, JobRequest} from '../../models/api.models';
 import {InterviewApiService} from '../../services/interview-api.service';
 import {RecruitmentApiService} from '../../services/recruitment-api.service';
+import {CountComponent} from '../../shared/count.component';
 import {IconComponent} from '../../shared/icon.component';
 import {CONTRACT_TYPES, ago, dateOnly, dateTime, hue, initials, saveBlob} from '../../shared/labels';
 import {StatusComponent} from '../../shared/status.component';
@@ -25,7 +26,7 @@ const LANES: {status: ApplicationStatus; label: string}[] = [
 
 @Component({
   standalone: true,
-  imports: [TipComponent, CommonModule, FormsModule, ReactiveFormsModule, RouterLink, IconComponent, StatusComponent],
+  imports: [TipComponent, CommonModule, FormsModule, ReactiveFormsModule, RouterLink, IconComponent, CountComponent, StatusComponent],
   template: `
     <div class="page">
       <div class="page-head">
@@ -86,7 +87,7 @@ const LANES: {status: ApplicationStatus; label: string}[] = [
       <!-- ======================================== pipeline -->
       <ng-container *ngIf="!loading && tab === 'pipeline'">
         <sr-tip key="pipeline" title="How the pipeline works">
-          Each column is a hiring stage. <strong>Click a candidate</strong> to read their message, move them to the next stage or book an interview.
+          Each column is a hiring stage. <strong>Drag a candidate</strong> to another column to change their stage, or <strong>open their card</strong> to read their message, view their CV and book an interview.
           Candidates get a notification every time you change their stage.
         </sr-tip>
         <div class="row between">
@@ -96,21 +97,31 @@ const LANES: {status: ApplicationStatus; label: string}[] = [
               <option *ngFor="let job of jobs" [value]="job.id">{{ job.title }} ({{ job.applicationCount ?? 0 }})</option>
             </select>
           </label>
-          <small>Select a candidate to read their message and change their stage.</small>
+          <small class="drag-hint"><span class="no-touch">Drag a card to another column, or open it to change the stage.</span><span class="touch">Open a card to change the stage.</span></small>
         </div>
 
         <div class="pipeline" *ngIf="applications.length; else noApplicants">
-          <section class="lane" *ngFor="let lane of lanes" [attr.data-stage]="lane.status" [attr.aria-label]="lane.label">
+          <section class="lane" *ngFor="let lane of lanes" [attr.data-stage]="lane.status" [attr.aria-label]="lane.label"
+                   [class.drop-target]="dropTarget === lane.status" (dragover)="dragOver(lane.status, $event)"
+                   (dragleave)="dragLeave(lane.status, $event)" (drop)="drop(lane.status, $event)">
             <div class="lane-head">{{ lane.label }}<span>{{ inLane(lane.status).length }}</span></div>
             <button type="button" class="card" *ngFor="let app of inLane(lane.status); trackBy: trackById"
-                    style="text-align:left;cursor:pointer;font:inherit;color:inherit" [class.selected]="app.id === selected?.id"
-                    (click)="openApplication(app)">
-              <div class="row" style="flex-wrap:nowrap"><span class="avatar sm" aria-hidden="true" [attr.data-tone]="hue(app.candidateName)">{{ initials(app.candidateName) }}</span>
-                <h4 class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ app.candidateName || 'Candidate' }}</h4></div>
-              <div class="meta"><span>{{ app.jobTitle }}</span></div>
-              <div class="meta"><span>{{ ago(app.createdAt) }}</span><span *ngIf="interviewFor(app)" style="color:var(--plum)"><sr-icon name="calendar" />{{ dateTime(interviewFor(app)!.scheduledAt) }}</span></div>
+                    [class.selected]="app.id === selected?.id" [class.dragging]="dragging?.id === app.id" [class.moving]="busy === app.id"
+                    draggable="true" (dragstart)="dragStart(app, $event)" (dragend)="dragEnd()" (click)="openApplication(app)"
+                    [attr.aria-label]="(app.candidateName || 'Candidate') + ', ' + (app.jobTitle || '') + ', ' + lane.label + '. Open to change the stage.'">
+              <span class="card-top">
+                <span class="avatar sm" aria-hidden="true" [attr.data-tone]="hue(app.candidateName)">{{ initials(app.candidateName) }}</span>
+                <h4>{{ app.candidateName || 'Candidate' }}</h4>
+                <span class="card-grip" aria-hidden="true"></span>
+              </span>
+              <span class="card-job">{{ app.jobTitle }}</span>
+              <span class="card-tags">
+                <span class="tag" *ngIf="app.message" title="Wrote a message"><sr-icon name="chat" />Message</span>
+                <span class="tag plum" *ngIf="interviewFor(app) as i"><sr-icon name="calendar" />{{ i.scheduledAt | date:'d MMM, HH:mm' }}</span>
+              </span>
+              <small class="card-when">{{ lane.status === 'PENDING' ? 'Applied ' + ago(app.createdAt) : 'Moved here ' + ago(app.updatedAt || app.createdAt) }}</small>
             </button>
-            <small *ngIf="!inLane(lane.status).length" style="padding:4px">No one here.</small>
+            <small class="lane-empty" *ngIf="!inLane(lane.status).length">{{ dragging ? 'Drop here' : 'No one here' }}</small>
           </section>
         </div>
         <ng-template #noApplicants>
@@ -154,7 +165,8 @@ const LANES: {status: ApplicationStatus; label: string}[] = [
           </div>
           <label class="field"><span>Description</span>
             <textarea formControlName="description" rows="10" placeholder="What the person will do, the skills you need, and what you offer."></textarea>
-            <small class="hint">Candidates read this first, and the CV matcher uses it to suggest your role to the right people.</small>
+            <small class="hint">Candidates read this first, and the CV matcher uses it to suggest your role to the right people.
+              <span class="counter">{{ jobWords }} word{{ jobWords === 1 ? '' : 's' }}{{ jobWords && jobWords < 60 ? ', aim for at least 60 so the matcher has enough to work with' : '' }}</span></small>
             <small class="err" *ngIf="jobForm.controls.description.touched && jobForm.controls.description.invalid">Add a description.</small></label>
           <div class="row end">
             <button class="btn" type="button" (click)="closeJobEditor()">Cancel</button>
@@ -239,7 +251,8 @@ const LANES: {status: ApplicationStatus; label: string}[] = [
           <label class="field"><span>City</span><input formControlName="city" placeholder="Tunis" maxlength="120"></label>
           <label class="field"><span>Country</span><input formControlName="country" placeholder="Tunisia" maxlength="120"></label>
           <label class="field full"><span>Address <span class="hint">optional</span></span><input formControlName="address" maxlength="500"></label>
-          <label class="field full"><span>About the company</span><textarea formControlName="description" rows="4" maxlength="2000" placeholder="What you do and what it's like to work with you."></textarea></label>
+          <label class="field full"><span>About the company</span><textarea formControlName="description" rows="4" maxlength="2000" placeholder="What you do and what it's like to work with you."></textarea>
+            <sr-count [value]="businessForm.controls.description.value" [max]="2000" /></label>
         </div>
         <div class="row end">
           <button class="btn" type="button" *ngIf="businessEditing" (click)="businessEditing = ''">Cancel</button>
@@ -413,6 +426,35 @@ export class RecruiterComponent implements OnInit {
     });
   }
   closeApplication() { this.selected = null; this.syncUrl(); }
+
+  get jobWords() { const t = this.jobForm.controls.description.value.trim(); return t ? t.split(/\s+/).length : 0; }
+
+  // ---------------------------------------------------- drag and drop between stages
+  dragging: Application | null = null;
+  dropTarget = '';
+
+  dragStart(app: Application, event: DragEvent) {
+    this.dragging = app;
+    event.dataTransfer?.setData('text/plain', app.id);
+    if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+  }
+  dragEnd() { this.dragging = null; this.dropTarget = ''; }
+  dragOver(status: ApplicationStatus, event: DragEvent) {
+    if (!this.dragging || this.dragging.status === status) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    this.dropTarget = status;
+  }
+  dragLeave(status: ApplicationStatus, event: DragEvent) {
+    const lane = event.currentTarget as HTMLElement;
+    if (!lane.contains(event.relatedTarget as Node) && this.dropTarget === status) this.dropTarget = '';
+  }
+  drop(status: ApplicationStatus, event: DragEvent) {
+    event.preventDefault();
+    const app = this.dragging;
+    this.dragEnd();
+    if (app) this.move(app, status);
+  }
 
   move(app: Application, status: ApplicationStatus) {
     if (status === app.status) return;

@@ -8,13 +8,14 @@ import {AuthService} from '../core/auth.service';
 import {CandidateCv, Job} from '../models/api.models';
 import {CvApiService} from '../services/cv-api.service';
 import {RecruitmentApiService} from '../services/recruitment-api.service';
+import {CountComponent} from './count.component';
 import {IconComponent} from './icon.component';
 
 /** Everything needed to apply to one role, for every kind of visitor. Used on the job page and in the board preview. */
 @Component({
   selector: 'sr-apply-box',
   standalone: true,
-  imports: [NgIf, NgFor, FormsModule, RouterLink, IconComponent],
+  imports: [NgIf, NgFor, FormsModule, RouterLink, IconComponent, CountComponent],
   template: `
     <div class="stack" id="apply">
       <ng-container *ngIf="!auth.authenticated()">
@@ -41,6 +42,7 @@ import {IconComponent} from './icon.component';
             <button class="link-btn" type="button" *ngIf="!writing" (click)="writing = true" style="justify-self:start">+ Add a message to the recruiter</button>
             <label class="field" *ngIf="writing"><span>Message to the recruiter <span class="hint">optional</span></span>
               <textarea [(ngModel)]="message" maxlength="5000" rows="4" placeholder="Why this role, and what you would bring to it."></textarea>
+              <sr-count [value]="message" [max]="5000" />
             </label>
             <div class="alert error" role="alert" *ngIf="error"><p>{{ error }}</p></div>
             <button class="btn btn-primary btn-lg btn-block" type="button" [disabled]="sending || !cvId" (click)="apply()">

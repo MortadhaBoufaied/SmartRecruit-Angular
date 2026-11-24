@@ -59,6 +59,13 @@ export function initials(name?: string | null): string {
   return (name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0].toUpperCase()).join('') || '?';
 }
 
+/** Icon and tile colour for a notification, by its subject. */
+const NOTE_ICONS: Record<string, string> = {
+  APPLICATION_UPDATE: 'inbox', INTERVIEW_SCHEDULED: 'calendar', SUBSCRIPTION_UPDATE: 'card', RECRUITMENT_ALERT: 'briefcase', SYSTEM_ALERT: 'shield'
+};
+export function noteIcon(type?: string | null) { return NOTE_ICONS[type ?? ''] ?? 'bell'; }
+export function noteTone(type?: string | null) { return ({inbox: 0, calendar: 4, card: 1, check: 2} as Record<string, number>)[noteIcon(type)] ?? 3; }
+
 /** Stable colour (0–4) for a company or person, so the same name always gets the same tile. */
 export function hue(name?: string | null): number {
   let h = 0;

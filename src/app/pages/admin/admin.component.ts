@@ -8,6 +8,7 @@ import { Business, Job, Role, UserStatus, UserView } from '../../models/api.mode
 import { IdentityApiService } from '../../services/identity-api.service';
 import { RecruitmentApiService } from '../../services/recruitment-api.service';
 import { IconComponent } from '../../shared/icon.component';
+import {CountComponent} from '../../shared/count.component';
 import { StatusComponent } from '../../shared/status.component';
 import { accountLabel, hue, statusTone, roleLabel as roleName } from '../../shared/labels';
 import {ConfirmService} from '../../shared/confirm.service';
@@ -18,7 +19,7 @@ interface Section<T> { data: T; error: string; }
 
 @Component({
   standalone: true,
-  imports: [TipComponent, CommonModule, FormsModule, ReactiveFormsModule, RouterLink, IconComponent, StatusComponent],
+  imports: [TipComponent, CommonModule, FormsModule, ReactiveFormsModule, RouterLink, IconComponent, CountComponent, StatusComponent],
   template: `
     <div class="page">
       <div class="page-head">
@@ -147,7 +148,8 @@ interface Section<T> { data: T; error: string; }
               <label class="field"><span>Website</span><input formControlName="website"></label>
               <label class="field"><span>City</span><input formControlName="city"></label>
               <label class="field"><span>Country</span><input formControlName="country"></label>
-              <label class="field full"><span>Description</span><textarea formControlName="description" rows="3"></textarea></label>
+              <label class="field full"><span>Description</span><textarea formControlName="description" rows="3" maxlength="2000"></textarea>
+                <sr-count [value]="form.controls.description.value" [max]="2000" /></label>
             </div>
             <div class="row end"><button class="btn btn-primary" type="submit" [disabled]="busyId === 'business' || form.invalid">Create company</button></div>
           </form>

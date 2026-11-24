@@ -7,14 +7,16 @@ import {NotificationApiService} from '../services/notification-api.service';
 import {IconComponent} from '../shared/icon.component';
 import {GuideService} from '../shared/guide.service';
 import {WelcomeGuideComponent} from '../shared/welcome-guide.component';
+import {BellComponent} from '../shared/bell.component';
+import {UnreadService} from '../services/unread.service';
 import {hue, initials, roleLabel} from '../shared/labels';
 
-interface NavItem { label: string; link: string; icon: string; exact?: boolean; badge?: boolean; }
+interface NavItem { label: string; link: string; icon: string; exact?: boolean; badge?: boolean; short?: string; }
 
 @Component({
   selector: 'sr-shell',
   standalone: true,
-  imports: [CommonModule, RouterOutlet, RouterLink, RouterLinkActive, IconComponent, WelcomeGuideComponent],
+  imports: [CommonModule, RouterOutlet, RouterLink, RouterLinkActive, IconComponent, WelcomeGuideComponent, BellComponent],
   template: `
     <a class="skip-link" href="#main">Skip to content</a>
 
@@ -42,7 +44,7 @@ interface NavItem { label: string; link: string; icon: string; exact?: boolean; 
             <a class="nav-link" *ngFor="let item of group.items; trackBy: trackLink" [routerLink]="item.link" routerLinkActive="active"
                [routerLinkActiveOptions]="{exact: !!item.exact}" (click)="navOpen = false">
               <sr-icon [name]="item.icon" />{{ item.label }}
-              <span class="nav-count" *ngIf="item.badge && unread" [attr.aria-label]="unread + ' unread'">{{ unread > 99 ? '99+' : unread }}</span>
+              <span class="nav-count" *ngIf="item.badge && unreadCount.count()" [attr.aria-label]="unreadCount.count() + ' unread'">{{ unreadCount.count() > 99 ? '99+' : unreadCount.count() }}</span>
             </a>
           </nav>
           <div class="sidebar-foot">
@@ -62,17 +64,24 @@ interface NavItem { label: string; link: string; icon: string; exact?: boolean; 
                     [attr.aria-expanded]="navOpen" aria-label="Open navigation" (click)="navOpen = !navOpen">
               <sr-icon name="menu" />
             </button>
-            <span class="spacer"></span>
-            <button class="btn btn-quiet btn-sm" type="button" (click)="guide.show()" title="How SmartRecruit works"><sr-icon name="help" />Guide</button>
-            <a class="btn btn-quiet btn-sm" *ngIf="!isAdmin" routerLink="/jobs"><sr-icon name="search" />Job board</a>
-            <a class="btn btn-quiet icon-btn bell" routerLink="/notifications"
-               [attr.aria-label]="unread ? unread + ' unread notifications' : 'Notifications'">
-              <sr-icon name="bell" />
-              <span class="bell-dot" *ngIf="unread"></span>
+            <a class="brand topbar-brand" [routerLink]="auth.home()" aria-label="SmartRecruit home">
+              <span class="brand-mark" aria-hidden="true">S<i></i></span><span class="brand-name">SmartRecruit</span>
             </a>
+            <span class="spacer"></span>
+            <button class="btn btn-quiet btn-sm" type="button" (click)="guide.show()" title="How SmartRecruit works"><sr-icon name="help" /><span class="lbl">Guide</span></button>
+            <a class="btn btn-quiet btn-sm" *ngIf="!isAdmin" routerLink="/jobs" aria-label="Job board"><sr-icon name="search" /><span class="lbl">Job board</span></a>
+            <sr-bell />
           </header>
           <main class="content" id="main" tabindex="-1"><router-outlet /></main>
         </div>
+
+        <!-- phones: the main places one tap away, the rest behind More -->
+        <nav class="tabbar" aria-label="Quick navigation">
+          <a *ngFor="let item of tabs; trackBy: trackLink" [routerLink]="item.link" routerLinkActive="active"
+             [routerLinkActiveOptions]="{exact: !!item.exact}"><sr-icon [name]="item.icon" /><span>{{ item.short || item.label }}</span></a>
+          <button type="button" (click)="navOpen = true" aria-controls="sidebar" [attr.aria-expanded]="navOpen">
+            <sr-icon name="menu" /><span>More</span><i class="tab-dot" *ngIf="unreadCount.count()" aria-label="Unread notifications"></i></button>
+        </nav>
       </div>
       <sr-welcome-guide [role]="primaryRole" />
     </ng-template>
@@ -88,7 +97,7 @@ export class ShellComponent implements OnInit {
   onScroll() { this.scrolled = window.scrollY > 8; }
 
   constructor(public auth: AuthService, private readonly router: Router, private readonly notifications: NotificationApiService,
-              public readonly guide: GuideService) {
+              public readonly guide: GuideService, public readonly unreadCount: UnreadService) {
     this.router.events.pipe(filter(event => event instanceof NavigationEnd)).subscribe(event => {
       this.refreshUnread();
       // a new page (not just new filters in the address bar): move screen-reader focus to its content
@@ -134,7 +143,7 @@ export class ShellComponent implements OnInit {
         {title: 'Administration', items: [
           {label: 'Overview', link: '/admin', icon: 'shield', exact: true},
           {label: 'Plans', link: '/subscriptions', icon: 'card'},
-          {label: 'Public job board', link: '/jobs', icon: 'search'}
+          {label: 'Public job board', link: '/jobs', icon: 'search', short: 'Jobs'}
         ]},
         {title: 'Account', items: account}
       ];
@@ -143,7 +152,7 @@ export class ShellComponent implements OnInit {
       return [
         {title: 'Hiring', items: [
           {label: 'Overview', link: '/dashboard', icon: 'home', exact: true},
-          {label: 'Jobs & candidates', link: '/recruiter', icon: 'briefcase'},
+          {label: 'Jobs & candidates', link: '/recruiter', icon: 'briefcase', short: 'Hiring'},
           {label: 'Interviews', link: '/interviews', icon: 'calendar'},
           {label: 'Analytics', link: '/analytics', icon: 'chart'}
         ]},
@@ -153,8 +162,8 @@ export class ShellComponent implements OnInit {
     return [
       {title: 'Job search', items: [
         {label: 'Overview', link: '/dashboard', icon: 'home', exact: true},
-        {label: 'Find jobs', link: '/jobs', icon: 'search'},
-        {label: 'My applications', link: '/applications', icon: 'inbox'},
+        {label: 'Find jobs', link: '/jobs', icon: 'search', short: 'Jobs'},
+        {label: 'My applications', link: '/applications', icon: 'inbox', short: 'Applied'},
         {label: 'Interviews', link: '/interviews', icon: 'calendar'},
         {label: 'CVs', link: '/cvs', icon: 'file'}
       ]},
@@ -162,12 +171,14 @@ export class ShellComponent implements OnInit {
     ];
   }
 
+  get tabs() { return this.groups[0].items.slice(0, 4); }
+
   trackTitle(_: number, g: {title: string}) { return g.title; }
   trackLink(_: number, i: NavItem) { return i.link; }
 
   refreshUnread() {
-    if (!this.auth.authenticated()) { this.unread = 0; return; }
-    this.notifications.unreadCount().subscribe({next: r => this.unread = r.unread, error: () => undefined});
+    if (!this.auth.authenticated()) { this.unreadCount.set(0); return; }
+    this.unreadCount.refresh();
   }
 
   logout() {

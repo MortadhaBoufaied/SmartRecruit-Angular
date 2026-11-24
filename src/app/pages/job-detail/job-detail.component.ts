@@ -14,7 +14,13 @@ import {ago, hue, initials, isNew} from '../../shared/labels';
   imports: [CommonModule, RouterLink, IconComponent, ApplyBoxComponent],
   template: `
     <div class="page" [class.has-apply-bar]="showApplyBar" [style.padding]="auth.authenticated() ? null : '28px clamp(16px,4vw,48px) 60px'">
-      <a routerLink="/jobs" class="row small" style="text-decoration:none"><sr-icon name="back" />All jobs</a>
+      <nav class="crumbs" aria-label="Breadcrumb">
+        <a routerLink="/jobs"><sr-icon name="back" />Jobs</a>
+        <ng-container *ngIf="job as j">
+          <a *ngIf="j.businessName" routerLink="/jobs" [queryParams]="{q: j.businessName}">{{ j.businessName }}</a>
+          <span aria-current="page">{{ j.title }}</span>
+        </ng-container>
+      </nav>
 
       <div class="sheet" *ngIf="loading"><div class="sheet-pad stack">
         <div class="skeleton line" style="width:30%"></div><div class="skeleton line" style="width:60%"></div><div class="skeleton block"></div></div></div>
@@ -68,6 +74,16 @@ import {ago, hue, initials, isNew} from '../../shared/labels';
             </div>
           </section>
 
+          <section class="sheet" *ngIf="similar.length" aria-labelledby="similar-title">
+            <div class="sheet-pad stack" style="gap:4px">
+              <h2 id="similar-title" style="font-size:1.05rem;margin-bottom:6px">Similar roles</h2>
+              <a class="similar" *ngFor="let s of similar" [routerLink]="['/jobs', s.id]">
+                <span class="logo sm" aria-hidden="true" [attr.data-tone]="hue(s.businessName || s.title)">{{ initials(s.businessName || s.title) }}</span>
+                <span class="grow"><strong>{{ s.title }}</strong><small>{{ s.businessName }}{{ s.businessName && s.location ? ', ' : '' }}{{ s.location }}</small></span>
+              </a>
+            </div>
+          </section>
+
           <button class="btn btn-quiet btn-sm" type="button" (click)="share()" style="justify-self:start">
             <sr-icon [name]="copied ? 'check' : 'external'" />{{ copied ? 'Link copied' : 'Copy link to this role' }}</button>
         </aside>
@@ -94,6 +110,7 @@ export class JobDetailComponent implements OnInit {
   error = '';
   applied = false;
   copied = false;
+  similar: Job[] = [];
 
   constructor(private readonly route: ActivatedRoute, private readonly api: RecruitmentApiService,
               public readonly auth: AuthService) {}
@@ -113,12 +130,27 @@ export class JobDetailComponent implements OnInit {
   load() {
     this.loading = true; this.error = ''; this.notFound = false; this.job = null;
     this.api.job(this.id).subscribe({
-      next: job => { this.job = job; this.loading = false; document.title = `${job.title} · SmartRecruit`; },
+      next: job => { this.job = job; this.loading = false; document.title = `${job.title} · SmartRecruit`; this.findSimilar(job); },
       error: error => { this.loading = false; this.notFound = error.status === 404 || error.status === 400; this.error = apiError(error, 'This role could not be loaded.'); }
     });
     if (this.auth.hasRole('CANDIDATE')) {
       this.api.candidateApplications().subscribe({next: apps => this.applied = apps.some(a => a.jobId === this.id), error: () => undefined});
     }
+  }
+
+  /** Same company or same kind of contract first, then the closest titles. */
+  private findSimilar(job: Job) {
+    this.similar = [];
+    const words = new Set(job.title.toLowerCase().split(/[^a-z0-9+#]+/).filter(w => w.length > 2));
+    this.api.jobs('', '', '', 0, 40).subscribe({
+      next: page => {
+        const score = (j: Job) => (j.businessName && j.businessName === job.businessName ? 3 : 0) + (j.contractType === job.contractType ? 1 : 0)
+          + j.title.toLowerCase().split(/[^a-z0-9+#]+/).filter(w => words.has(w)).length * 2;
+        this.similar = page.content.filter(j => j.id !== job.id).map(j => ({j, s: score(j)}))
+          .filter(x => x.s > 1).sort((a, b) => b.s - a.s).slice(0, 4).map(x => x.j);
+      },
+      error: () => undefined
+    });
   }
 
   share() {

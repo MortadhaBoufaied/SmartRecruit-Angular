@@ -6,11 +6,8 @@ import {ApiStatusService} from '../../core/api-status.service';
 import {Notification} from '../../models/api.models';
 import {NotificationApiService} from '../../services/notification-api.service';
 import {IconComponent} from '../../shared/icon.component';
-import {ago} from '../../shared/labels';
-
-const ICONS: Record<string, string> = {
-  APPLICATION_UPDATE: 'inbox', INTERVIEW_SCHEDULED: 'calendar', SUBSCRIPTION_UPDATE: 'card', RECRUITMENT_ALERT: 'briefcase', SYSTEM_ALERT: 'shield'
-};
+import {ago, noteIcon, noteTone} from '../../shared/labels';
+import {UnreadService} from '../../services/unread.service';
 
 @Component({
   standalone: true,
@@ -67,7 +64,11 @@ export class NotificationsComponent implements OnInit {
   busy = '';
   error = '';
 
-  constructor(private readonly api: NotificationApiService, private readonly toast: ApiStatusService, private readonly router: Router) {}
+  constructor(private readonly api: NotificationApiService, private readonly toast: ApiStatusService, private readonly router: Router,
+              private readonly shared: UnreadService) {}
+
+  /** The bell and the sidebar badge follow this page's changes. */
+  private sync() { this.shared.set(this.unreadCount); }
 
   get unreadCount() { return this.items.filter(n => !n.read).length; }
   get shown() { return this.unreadOnly ? this.items.filter(n => !n.read) : this.items; }
@@ -89,16 +90,15 @@ export class NotificationsComponent implements OnInit {
     return groups;
   }
 
-  icon(n: Notification) { return ICONS[n.type] ?? 'bell'; }
-  /** Colour by subject: applications blue, interviews plum, billing saffron, everything else soft blue. */
-  tone(n: Notification) { return ({inbox: 0, calendar: 4, card: 1, check: 2} as Record<string, number>)[this.icon(n)] ?? 3; }
+  icon(n: Notification) { return noteIcon(n.type); }
+  tone(n: Notification) { return noteTone(n.type); }
 
   ngOnInit() { this.load(); }
 
   load() {
     this.loading = true; this.error = '';
     this.api.list().subscribe({
-      next: items => { this.items = items; this.loading = false; },
+      next: items => { this.items = items; this.loading = false; this.sync(); },
       error: error => { this.error = apiError(error, 'Your notifications could not be loaded.'); this.loading = false; }
     });
   }
@@ -106,20 +106,20 @@ export class NotificationsComponent implements OnInit {
   toggle(n: Notification) {
     this.busy = n.id;
     (n.read ? this.api.unread(n.id) : this.api.read(n.id)).subscribe({
-      next: updated => { Object.assign(n, updated); this.busy = ''; },
+      next: updated => { Object.assign(n, updated); this.busy = ''; this.sync(); },
       error: error => { this.busy = ''; this.toast.show(apiError(error, 'The notification could not be updated.'), 'error'); }
     });
   }
 
   open(n: Notification) {
-    if (!n.read) this.api.read(n.id).subscribe({next: updated => Object.assign(n, updated), error: () => undefined});
+    if (!n.read) this.api.read(n.id).subscribe({next: updated => { Object.assign(n, updated); this.sync(); }, error: () => undefined});
     if (n.link) void this.router.navigateByUrl(n.link);
   }
 
   readAll() {
     this.busy = 'all';
     this.api.readAll(this.items.filter(n => !n.read).map(n => n.id)).subscribe({
-      next: () => { this.items.forEach(n => n.read = true); this.busy = ''; },
+      next: () => { this.items.forEach(n => n.read = true); this.busy = ''; this.sync(); },
       error: error => { this.busy = ''; this.toast.show(apiError(error, 'Some notifications could not be updated.'), 'error'); this.load(); }
     });
   }
@@ -127,7 +127,7 @@ export class NotificationsComponent implements OnInit {
   remove(n: Notification) {
     this.busy = n.id;
     this.api.delete(n.id).subscribe({
-      next: () => { this.items = this.items.filter(item => item.id !== n.id); this.busy = ''; },
+      next: () => { this.items = this.items.filter(item => item.id !== n.id); this.busy = ''; this.sync(); },
       error: error => { this.busy = ''; this.toast.show(apiError(error, 'The notification could not be deleted.'), 'error'); }
     });
   }
