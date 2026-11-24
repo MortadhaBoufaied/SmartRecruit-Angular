@@ -201,6 +201,12 @@ export class JobsComponent implements OnInit {
     this.queryInput?.nativeElement.focus();
   }
 
+  /** When the window grows wide enough for the preview pane, fill it with the first role. */
+  @HostListener('window:resize')
+  onResize() {
+    if (this.wide && !this.selected && !this.loading && this.groups.length) this.selected = this.groups[0].jobs[0] ?? null;
+  }
+
   ngOnInit() {
     const params = this.route.snapshot.queryParamMap;
     this.q = params.get('q') ?? '';
