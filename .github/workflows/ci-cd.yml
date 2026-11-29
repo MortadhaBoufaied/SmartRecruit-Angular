@@ -64,11 +64,14 @@ jobs:
         with:
           context: .
           push: true
-          tags: ${{ steps.ecr.outputs.registry }}/smartrecruit/frontend:${{ github.sha }}
+          # "latest" is used by the first backend release, before any frontend release exists
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/smartrecruit/frontend:${{ github.sha }}
+            ${{ steps.ecr.outputs.registry }}/smartrecruit/frontend:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Vulnerability scan (report)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ${{ steps.ecr.outputs.registry }}/smartrecruit/frontend:${{ github.sha }}
           severity: CRITICAL,HIGH
