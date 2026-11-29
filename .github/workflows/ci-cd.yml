@@ -80,7 +80,7 @@ jobs:
       - name: Publish the release
         run: |
           BUCKET="smartrecruit-deploy-$(aws sts get-caller-identity --query Account --output text)"
-          printf '%s@%s' "$GITHUB_SHA" "$GITHUB_RUN_ID" | aws s3 cp - "s3://$BUCKET/release/frontend"
+          printf '%s@%s' "$GITHUB_SHA" "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" | aws s3 cp - "s3://$BUCKET/release/frontend"
       - name: Wait for the server to deploy it
         run: |
           BUCKET="smartrecruit-deploy-$(aws sts get-caller-identity --query Account --output text)"
@@ -90,7 +90,7 @@ jobs:
             echo "::warning::SmartRecruit server is '$STATE'. The release is published and will be deployed when the server starts."
             exit 0
           fi
-          KEY="status/frontend-$GITHUB_SHA-$GITHUB_RUN_ID.json"
+          KEY="status/frontend-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
           for i in $(seq 1 60); do
             if aws s3 cp "s3://$BUCKET/$KEY" status.json --quiet 2>/dev/null; then
               cat status.json
