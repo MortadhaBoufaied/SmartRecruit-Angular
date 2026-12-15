@@ -134,7 +134,7 @@ import {TipComponent} from '../../shared/tip.component';
                   </svg>
                   <div class="stack tight">
                     <strong style="font-size:1.1rem">{{ verdict(a.score) }}</strong>
-                    <p class="small" style="margin:0">{{ a.score >= 75 ? 'Recruiter screening will pick up most of what they look for.' : a.score >= 50 ? 'A few changes below would make your CV stand out.' : 'Start with the missing skills and the tips below.' }}</p>
+                    <p class="small" style="margin:0">This is a text-match indicator for this job description, not a prediction of hiring or screening outcomes. Check the matched and missing evidence below.</p>
                     <small class="muted" *ngIf="a.missingKeywords.length">{{ a.missingKeywords.length }} skill{{ a.missingKeywords.length === 1 ? '' : 's' }} from the job post not found</small>
                   </div>
                 </div>
@@ -181,7 +181,7 @@ import {TipComponent} from '../../shared/tip.component';
               </div>
               <div style="width:140px" class="fit">
                 <div class="fit-bar"><b [style.width.%]="r.score"></b></div>
-                <small style="text-align:right"><span class="score-pill" [class.high]="r.score >= 70">{{ r.score | number:'1.0-0' }}%</span> match</small>
+                <small style="text-align:right"><span class="score-pill" [class.high]="r.score >= 70" title="Advisory CV/job text-match indicator; not a hiring probability">{{ r.score | number:'1.0-0' }}/100</span> match score</small>
               </div>
             </a>
           </div>

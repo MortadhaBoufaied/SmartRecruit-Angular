@@ -134,7 +134,7 @@ interface Group { label: string; jobs: Job[]; }
               <div class="feed-role"><a class="post-title" [routerLink]="['/jobs', job.id]" (click)="$event.stopPropagation()">{{ job.title }}</a>
                 <span class="post-company">{{ job.businessName || 'Company' }}<ng-container *ngIf="job.location"> · {{ job.location }}</ng-container><ng-container *ngIf="job.contractType"> · {{ job.contractType }}</ng-container></span>
                 <span class="post-company" *ngIf="job.applicationCount != null">{{ job.applicationCount }} applicants</span>
-                <span class="post-company" *ngIf="matchScore($any(job)) !== null"><strong style="color:#2563eb">{{ matchScore($any(job)) }}% match</strong><span *ngIf="matchReason($any(job))" style="color:#475569"> ? {{ friendlyReason($any(job)) }}</span></span>
+                <span class="post-company" *ngIf="matchScore($any(job)) !== null"><strong style="color:#2563eb" title="Advisory CV/job text-match indicator; not a hiring probability">Match {{ matchScore($any(job)) }}/100</strong><span *ngIf="matchReason($any(job))" style="color:#475569"> ? {{ friendlyReason($any(job)) }}</span></span>
               </div>
               <footer class="feed-footer" (click)="$event.stopPropagation()">
                 <button class="feed-action" type="button" [attr.aria-pressed]="saved.has(job.id)" (click)="toggleSaved(job.id)">{{ saved.has(job.id) ? 'Saved' : 'Save' }}</button>

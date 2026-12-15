@@ -97,7 +97,7 @@ const LANES: {status: ApplicationStatus; label: string}[] = [
               <option *ngFor="let job of jobs" [value]="job.id">{{ job.title }} ({{ job.applicationCount ?? 0 }})</option>
             </select>
           </label>
-          <small class="drag-hint">Sort by AI score · <span class="no-touch">Drag a card to another column, or open it to change the stage.</span><span class="touch">Open a card to change the stage.</span></small>
+          <small class="drag-hint">AI match indicators are advisory and do not determine candidate order. · <span class="no-touch">Drag a card to another column, or open it to change the stage.</span><span class="touch">Open a card to change the stage.</span></small>
         </div>
 
         <div class="pipeline" *ngIf="applications.length; else noApplicants">
@@ -112,7 +112,7 @@ const LANES: {status: ApplicationStatus; label: string}[] = [
               <span class="card-top">
                 <span class="avatar sm" aria-hidden="true" [attr.data-tone]="hue(app.candidateName)">{{ initials(app.candidateName) }}</span>
                 <h4>{{ app.candidateName || 'Candidate' }}</h4>
-                <span class="tag plum" *ngIf="aiScores.get(app.id) as ai" [title]="ai.scoringMode || 'AI CV score'">AI {{ ai.score }}%</span>
+                <span class="tag plum" *ngIf="aiScores.get(app.id) as ai" [title]="(ai.scoringMode || 'CV/job text-match indicator') + ' · advisory only'">Match {{ ai.score }}/100</span>
                 <span class="card-grip" aria-hidden="true"></span>
               </span>
               <span class="card-job">{{ app.jobTitle }}</span>
@@ -195,7 +195,7 @@ const LANES: {status: ApplicationStatus; label: string}[] = [
             <button class="btn btn-sm btn-primary" type="button" (click)="openCv(app)" [disabled]="busy === 'cv'"><sr-icon name="file" />{{ busy === 'cv' ? 'Opening…' : 'View CV' }}</button>
           </div>
           <div class="well" *ngIf="aiScores.get(app.id) as ai">
-            <strong>AI CV score: {{ ai.score }}%</strong>
+            <strong>CV/job match indicator: {{ ai.score }}/100 (advisory only)</strong>
             <small *ngIf="ai.coach?.summary"> · {{ ai.coach?.summary }}</small>
             <small *ngIf="ai.scoringMode"> · {{ ai.scoringMode }}</small>
           </div>
@@ -338,10 +338,8 @@ export class RecruiterComponent implements OnInit {
   get minDate() { const d = new Date(Date.now() + 3600000); d.setMinutes(0, 0, 0); return d.toISOString().slice(0, 16); }
   trackById(_: number, x: {id: string}) { return x.id; }
   inLane(status: ApplicationStatus) {
-    return this.applications.map((app, index) => ({app, index}))
-      .filter(({app}) => app.status === status && (!this.jobFilter || app.jobId === this.jobFilter))
-      .sort((a, b) => (this.aiScores.get(b.app.id)?.score ?? -1) - (this.aiScores.get(a.app.id)?.score ?? -1) || a.index - b.index)
-      .map(({app}) => app);
+    return this.applications
+      .filter(app => app.status === status && (!this.jobFilter || app.jobId === this.jobFilter));
   }
 
   private loadAiScores(applications: Application[]) {

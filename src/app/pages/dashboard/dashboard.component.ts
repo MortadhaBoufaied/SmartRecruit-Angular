@@ -94,7 +94,7 @@ function soft<T>(source: Observable<T>, fallback: T): Observable<T> { return sou
                 <a class="item" *ngFor="let rec of recommendations.slice(0, 4)" [routerLink]="['/jobs', rec.jobId]">
                   <div class="item-main"><h3>{{ rec.title }}</h3><small>{{ rec.location || 'Location not set' }}</small>
                     <div class="fit-bar" style="margin-top:6px"><b [style.width.%]="rec.score"></b></div></div>
-                  <span class="score-pill" [class.high]="rec.score >= 70">{{ rec.score | number:'1.0-0' }}%</span>
+                  <span class="score-pill" [class.high]="rec.score >= 70" title="Advisory CV/job text-match indicator; not a hiring probability">{{ rec.score | number:'1.0-0' }}/100</span>
                 </a>
               </div>
               <ng-template #noMatch><div class="sheet-body"><p class="muted">{{ cvs.length ? 'Run a CV check to get matches based on your skills.' : 'Matches appear once you upload a CV and run a CV check.' }}</p>
