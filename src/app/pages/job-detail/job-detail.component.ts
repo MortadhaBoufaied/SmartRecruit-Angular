@@ -7,7 +7,7 @@ import {Job} from '../../models/api.models';
 import {ApplyBoxComponent} from '../../shared/apply-box.component';
 import {RecruitmentApiService} from '../../services/recruitment-api.service';
 import {IconComponent} from '../../shared/icon.component';
-import {ago, hue, initials, isNew} from '../../shared/labels';
+import {ago, hue, initials} from '../../shared/labels';
 
 @Component({
   standalone: true,
@@ -34,20 +34,25 @@ import {ago, hue, initials, isNew} from '../../shared/labels';
 
       <div class="grid aside" *ngIf="job as j">
         <article class="sheet">
-          <header class="sheet-pad stack job-head" style="gap:14px;border-bottom:1px solid var(--line)">
-            <div class="row" style="gap:14px;align-items:flex-start">
-              <span class="logo lg" aria-hidden="true" [attr.data-tone]="hue(j.businessName || j.title)">{{ initials(j.businessName || j.title) }}</span>
-              <div class="grow stack tight">
-                <h1 style="font-size:clamp(1.5rem,2.4vw,2rem)">{{ j.title }}</h1>
-                <div class="row"><p *ngIf="j.businessName" style="font-weight:600">{{ j.businessName }}</p><span class="badge-new" *ngIf="isNew(j.createdAt)">New</span></div>
-              </div>
+          <header class="sheet-pad stack job-head" style="gap:12px;border-bottom:1px solid var(--line)">
+            <div class="feed-author">
+              <img class="feed-avatar" *ngIf="j.authorAvatarUrl" [src]="j.authorAvatarUrl" alt="">
+              <span class="logo lg feed-avatar" *ngIf="!j.authorAvatarUrl" aria-hidden="true" [attr.data-tone]="hue(j.businessName || j.title)">{{ initials(j.authorName || j.businessName || j.title) }}</span>
+              <span class="feed-byline"><strong>{{ j.authorName || j.businessName || 'Company' }}</strong><small>{{ j.authorHeadline || j.businessIndustry || 'Hiring team' }}</small><small>{{ ago(j.createdAt) }}</small></span>
             </div>
-            <div class="meta">
-              <span *ngIf="j.location"><sr-icon name="pin" />{{ j.location }}</span>
-              <span *ngIf="j.contractType"><sr-icon name="briefcase" />{{ j.contractType }}</span>
-              <span><sr-icon name="clock" />Posted {{ ago(j.createdAt) }}</span>
+            <p class="feed-copy" [class.clamped]="!expandedCopy && postText(j).length > 220">{{ postText(j) }}</p>
+            <button class="feed-more" type="button" *ngIf="postText(j).length > 220" (click)="expandedCopy = !expandedCopy">{{ expandedCopy ? 'see less' : '…see more' }}</button>
+            <div class="feed-role">
+              <h1 class="post-title">{{ j.title }}</h1>
+              <span class="post-company">{{ j.businessName || 'Company' }}<ng-container *ngIf="j.location"> · {{ j.location }}</ng-container><ng-container *ngIf="j.contractType"> · {{ j.contractType }}</ng-container></span>
+              <span class="post-company" *ngIf="j.applicationCount != null">{{ j.applicationCount }} applicants</span>
             </div>
+            <img class="feed-image" *ngIf="j.imageUrl" [src]="j.imageUrl" alt="Job post image">
           </header>
+          <div class="sheet-pad feed-footer">
+            <button class="feed-action" type="button" [attr.aria-pressed]="saved" (click)="toggleSaved()">{{ saved ? 'Saved' : 'Save' }}</button>
+            <button class="feed-apply" type="button" *ngIf="!auth.hasRole('PLATFORM_ADMINISTRATOR')" (click)="toApply()">Apply</button>
+          </div>
           <div class="sheet-pad">
             <h2 style="font-size:1.05rem;margin-bottom:10px">About the role</h2>
             <div class="prose"><p>{{ j.description }}</p></div>
@@ -55,7 +60,7 @@ import {ago, hue, initials, isNew} from '../../shared/labels';
         </article>
 
         <aside class="stack" style="position:sticky;top:76px">
-          <section class="sheet" aria-labelledby="apply-title" style="scroll-margin-top:90px">
+          <section class="sheet" aria-labelledby="apply-title" style="scroll-margin-top:90px" *ngIf="!auth.hasRole('PLATFORM_ADMINISTRATOR')">
             <div class="sheet-pad stack">
               <h2 id="apply-title">Apply</h2>
               <sr-apply-box [job]="j" [applied]="applied" (appliedChange)="applied = $event" />
@@ -84,8 +89,6 @@ import {ago, hue, initials, isNew} from '../../shared/labels';
             </div>
           </section>
 
-          <button class="btn btn-quiet btn-sm" type="button" (click)="share()" style="justify-self:start">
-            <sr-icon [name]="copied ? 'check' : 'external'" />{{ copied ? 'Link copied' : 'Copy link to this role' }}</button>
         </aside>
       </div>
 
@@ -102,14 +105,14 @@ export class JobDetailComponent implements OnInit {
   readonly initials = initials;
   readonly ago = ago;
   readonly hue = hue;
-  readonly isNew = isNew;
   id = '';
   job: Job | null = null;
   loading = true;
   notFound = false;
   error = '';
   applied = false;
-  copied = false;
+  saved = false;
+  expandedCopy = false;
   similar: Job[] = [];
 
   constructor(private readonly route: ActivatedRoute, private readonly api: RecruitmentApiService,
@@ -130,7 +133,11 @@ export class JobDetailComponent implements OnInit {
   load() {
     this.loading = true; this.error = ''; this.notFound = false; this.job = null;
     this.api.job(this.id).subscribe({
-      next: job => { this.job = job; this.loading = false; document.title = `${job.title} · SmartRecruit`; this.findSimilar(job); },
+      next: job => {
+        this.job = job;
+        try { this.saved = new Set(JSON.parse(localStorage.getItem('smartrecruit:saved-jobs') || '[]')).has(job.id); } catch { this.saved = false; }
+        this.loading = false; document.title = `${job.title} · SmartRecruit`; this.findSimilar(job);
+      },
       error: error => { this.loading = false; this.notFound = error.status === 404 || error.status === 400; this.error = apiError(error, 'This role could not be loaded.'); }
     });
     if (this.auth.hasRole('CANDIDATE')) {
@@ -153,9 +160,16 @@ export class JobDetailComponent implements OnInit {
     });
   }
 
-  share() {
-    navigator.clipboard?.writeText(window.location.href).then(() => { this.copied = true; setTimeout(() => this.copied = false, 2500); }).catch(() => undefined);
+  toggleSaved() {
+    if (!this.job) return;
+    let ids = new Set<string>();
+    try { ids = new Set(JSON.parse(localStorage.getItem('smartrecruit:saved-jobs') || '[]')); } catch { /* Start with an empty saved list. */ }
+    this.saved = !ids.has(this.job.id);
+    this.saved ? ids.add(this.job.id) : ids.delete(this.job.id);
+    try { localStorage.setItem('smartrecruit:saved-jobs', JSON.stringify([...ids])); } catch { /* Keep this page session usable when storage is unavailable. */ }
   }
+
+  postText(job: Job) { return job.postText || job.description || ''; }
 
   website(url: string) { return /^https?:\/\//i.test(url) ? url : `https://${url}`; }
 }

@@ -18,7 +18,7 @@ type SignupRole = 'CANDIDATE' | 'RECRUITER';
   standalone: true,
   imports: [CommonModule, ReactiveFormsModule, RouterLink, IconComponent, StageTrackComponent, DoorComponent],
   template: `
-    <div class="auth">
+    <div class="auth" [class.signup-mode]="mode === 'signup'">
       <section class="auth-side">
         <a class="brand" routerLink="/jobs" aria-label="SmartRecruit job board">
           <span class="brand-mark" aria-hidden="true">S<i></i></span><span class="brand-name">SmartRecruit</span>
@@ -46,15 +46,15 @@ type SignupRole = 'CANDIDATE' | 'RECRUITER';
         </div>
       </section>
 
-      <main class="auth-main" id="main">
-        <a routerLink="/jobs" class="row small" style="text-decoration:none"><sr-icon name="back" />Back to the job board</a>
-
-        <div class="auth-switch" role="tablist" aria-label="Sign in or create an account">
-          <button role="tab" type="button" [attr.aria-selected]="mode === 'login'" (click)="setMode('login')">Sign in</button>
-          <button role="tab" type="button" [attr.aria-selected]="mode === 'signup'" (click)="setMode('signup')">Create an account</button>
-        </div>
-
+      <main class="auth-main" id="main" [class.signup-mode]="mode === 'signup'">
         <ng-container *ngIf="mode === 'login'; else signupView">
+          <a routerLink="/jobs" class="row small" style="text-decoration:none"><sr-icon name="back" />Back to the job board</a>
+
+          <div class="auth-switch" role="tablist" aria-label="Sign in or create an account">
+            <button role="tab" type="button" aria-selected="true" (click)="setMode('login')">Sign in</button>
+            <button role="tab" type="button" aria-selected="false" (click)="setMode('signup')">Create an account</button>
+          </div>
+
           <div class="stack tight">
             <h2 style="font-size:1.6rem">Welcome back</h2>
             <p class="muted">Sign in with the email you registered with.</p>
@@ -80,25 +80,35 @@ type SignupRole = 'CANDIDATE' | 'RECRUITER';
         </ng-container>
 
         <ng-template #signupView>
-          <div class="stack tight">
-            <h2 style="font-size:1.6rem">Create your account</h2>
-            <p class="muted">First, tell us why you're here.</p>
-          </div>
-          <div class="role-cards" role="radiogroup" aria-label="Account type">
-            <button type="button" class="role-card" role="radio" [attr.aria-checked]="signupRole === 'CANDIDATE'" (click)="selectRole('CANDIDATE')">
-              <span class="logo md" data-tone="0" aria-hidden="true"><sr-icon name="search" /></span>
-              <span><strong>I'm looking for work</strong><small>Upload a CV, apply in a few clicks, follow every step. Ready right away.</small></span>
-            </button>
-            <button type="button" class="role-card" role="radio" [attr.aria-checked]="signupRole === 'RECRUITER'" (click)="selectRole('RECRUITER')">
-              <span class="logo md" data-tone="2" aria-hidden="true"><sr-icon name="briefcase" /></span>
-              <span><strong>I'm hiring</strong><small>Post roles, review applicants, book interviews. We check your employer first.</small></span>
-            </button>
-          </div>
+          <div class="signup-content">
+            <div class="signup-top">
+              <a routerLink="/jobs" class="row small" style="text-decoration:none"><sr-icon name="back" />Back to the job board</a>
 
-          <div class="alert success" role="status" *ngIf="successMessage"><sr-icon name="check" /><div class="stack tight"><p>{{ successMessage }}</p>
-            <button class="btn btn-sm btn-primary" type="button" *ngIf="signupRole === 'CANDIDATE'" (click)="setMode('login')" style="justify-self:start;margin-left:0">Sign in now</button></div></div>
+              <div class="auth-switch" role="tablist" aria-label="Sign in or create an account">
+                <button role="tab" type="button" aria-selected="false" (click)="setMode('login')">Sign in</button>
+                <button role="tab" type="button" aria-selected="true" (click)="setMode('signup')">Create an account</button>
+              </div>
 
-          <form class="form" [formGroup]="signupForm" (ngSubmit)="signup()" novalidate *ngIf="!successMessage">
+              <div class="stack tight">
+                <h2>Create your account</h2>
+                <p class="muted">Choose the account that fits you.</p>
+              </div>
+              <div class="role-cards" role="radiogroup" aria-label="Account type">
+                <button type="button" class="role-card" role="radio" [attr.aria-checked]="signupRole === 'CANDIDATE'" (click)="selectRole('CANDIDATE')">
+                  <span class="role-icon" aria-hidden="true"><sr-icon name="search" /></span>
+                  <span><strong>Looking for work</strong><small>Apply to roles and track your progress.</small></span>
+                </button>
+                <button type="button" class="role-card" role="radio" [attr.aria-checked]="signupRole === 'RECRUITER'" (click)="selectRole('RECRUITER')">
+                  <span class="role-icon" aria-hidden="true"><sr-icon name="briefcase" /></span>
+                  <span><strong>I'm hiring</strong><small>Post openings and review applicants.</small></span>
+                </button>
+              </div>
+            </div>
+
+            <div class="alert success" role="status" *ngIf="successMessage"><sr-icon name="check" /><div class="stack tight"><p>{{ successMessage }}</p>
+              <button class="btn btn-sm btn-primary" type="button" *ngIf="signupRole === 'CANDIDATE'" (click)="setMode('login')" style="justify-self:start;margin-left:0">Sign in now</button></div></div>
+
+            <form class="form" [formGroup]="signupForm" (ngSubmit)="signup()" novalidate *ngIf="!successMessage">
             <label class="field"><span>Full name</span>
               <input type="text" formControlName="fullName" autocomplete="name" placeholder="As recruiters will see it">
               <small class="err" *ngIf="signupForm.controls.fullName.touched && signupForm.controls.fullName.invalid">Enter your full name.</small>
@@ -140,8 +150,9 @@ type SignupRole = 'CANDIDATE' | 'RECRUITER';
               {{ busy ? 'Creating your account…' : signupRole === 'RECRUITER' ? 'Send my request' : 'Create my account' }}
             </button>
             <small class="muted" *ngIf="!signupReady && !busy && signupForm.dirty">{{ missing }}</small>
-          </form>
-          <p class="small">Already registered? <button class="link-btn" type="button" (click)="setMode('login')">Sign in</button></p>
+            </form>
+            <p class="small">Already registered? <button class="link-btn" type="button" (click)="setMode('login')">Sign in</button></p>
+          </div>
         </ng-template>
       </main>
     </div>
@@ -266,21 +277,38 @@ export class AuthComponent implements OnInit {
 
   signup() {
     this.errorMessage = '';
+    this.successMessage = '';
     if (!this.signupReady || this.busy) { this.signupForm.markAllAsTouched(); return; }
     const value = this.signupForm.getRawValue();
     const request: RegisterRequest = { email: value.email.trim(), password: value.password, confirmPassword: value.confirmPassword, fullName: value.fullName.trim() };
     this.busy = true;
-    const request$ = this.signupRole === 'RECRUITER'
+    const isRecruiter = this.signupRole === 'RECRUITER';
+    const request$ = isRecruiter
       ? this.auth.registerRecruiter(request, this.proof!)
       : this.auth.registerCandidate(request);
     request$.subscribe({
       next: () => {
-        this.busy = false;
-        this.successMessage = this.signupRole === 'RECRUITER'
-          ? 'Request sent. An administrator will check your proof of employment; you can sign in as soon as it is approved.'
-          : 'Your account is ready. Sign in to add your CV and start applying.';
-        this.signupForm.reset();
-        this.proof = null;
+        if (isRecruiter) {
+          this.busy = false;
+          this.successMessage = 'Request sent. An administrator will check your proof of employment; you can sign in as soon as it is approved.';
+          this.signupForm.reset();
+          this.proof = null;
+          return;
+        }
+
+        this.auth.login(value.email.trim(), value.password).subscribe({
+          next: () => {
+            this.busy = false;
+            const returnUrl = this.route.snapshot.queryParamMap.get('returnUrl');
+            void this.router.navigateByUrl(returnUrl?.startsWith('/') && !returnUrl.startsWith('/login') ? returnUrl : this.auth.home());
+          },
+          error: () => {
+            this.busy = false;
+            this.successMessage = 'Your account is ready. Please sign in with the email and password you just chose.';
+            this.signupForm.reset();
+            this.proof = null;
+          }
+        });
       },
       error: error => { this.errorMessage = apiError(error, 'We could not create your account. Please try again.'); this.busy = false; }
     });

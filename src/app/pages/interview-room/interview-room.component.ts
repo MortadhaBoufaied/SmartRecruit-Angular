@@ -422,7 +422,7 @@ export class InterviewRoomComponent implements OnInit, OnDestroy {
     if (!token) { void this.router.navigate(['/login'], {queryParams: {expired: 1, returnUrl: this.router.url}}); return; }
     this.link = this.retries ? 'reconnecting' : 'connecting';
     const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
-    const ws = new WebSocket(`${scheme}://${location.host}/ws/interviews/${encodeURIComponent(this.id)}?access_token=${encodeURIComponent(token)}`);
+    const ws = new WebSocket(`${scheme}://${location.host}/ws/interviews/${encodeURIComponent(this.id)}`, ['bearer.' + token]);
     this.ws = ws;
     ws.onmessage = event => this.zone.run(() => this.onSignal(event.data));
     ws.onopen = () => this.zone.run(() => {

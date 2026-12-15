@@ -19,6 +19,6 @@ export class CvApiService {
   scan(id: string, jobDescription?: string) {
     return this.http.post<CvAnalysis>(`${this.api}/cvs/${id}/ats-scan`, {jobDescription: jobDescription || null});
   }
-  recommendations() { return this.http.get<JobRecommendation[]>(`${this.api}/recommendations`); }
+  recommendations(deep = false) { return this.http.get<JobRecommendation[]>(`${this.api}/recommendations?deep=${deep}`); }
   delete(id: string) { return this.http.delete<void>(`${this.api}/cvs/${id}`); }
 }

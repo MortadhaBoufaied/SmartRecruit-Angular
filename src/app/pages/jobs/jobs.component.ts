@@ -6,9 +6,11 @@ import {apiError} from '../../core/api-error';
 import {AuthService} from '../../core/auth.service';
 import {Job} from '../../models/api.models';
 import {RecruitmentApiService} from '../../services/recruitment-api.service';
+import {AdminAiApiService} from '../../services/admin-ai-api.service';
+import {CvApiService} from '../../services/cv-api.service';
 import {ApplyBoxComponent} from '../../shared/apply-box.component';
 import {IconComponent} from '../../shared/icon.component';
-import {CONTRACT_TYPES, ago, hue, initials, isNew} from '../../shared/labels';
+import {CONTRACT_TYPES, ago, hue, initials} from '../../shared/labels';
 
 const CITIES = ['Tunis', 'Sfax', 'Sousse', 'Djerba', 'Remote'];
 
@@ -63,6 +65,39 @@ interface Group { label: string; jobs: Job[]; }
         </fieldset>
         <button class="link-btn" type="button" *ngIf="hasFilters" (click)="reset()">Clear all filters</button>
 
+        <div class="filters-note" *ngIf="auth.hasRole('PLATFORM_ADMINISTRATOR')">
+          <strong>Test job matching</strong>
+          <p>Upload a CV to see which jobs fit this profile best.</p>
+          <input type="file" accept=".pdf,.doc,.docx" (change)="selectAiFile($event)" style="max-width:100%;font-size:12px">
+          <small *ngIf="aiFile" style="display:block;margin-top:6px;color:#475569">Selected: {{ aiFile.name }}</small>
+          <label class="choice" style="margin-top:10px">
+            <input type="checkbox" [checked]="aiSortActive" (change)="onMatchToggle($event)" [disabled]="aiLoading || !aiFile">
+            <span>Show best matches for this CV</span>
+          </label>
+          <label class="choice" *ngIf="aiSortActive || aiFile">
+            <input type="checkbox" [checked]="aiMode==='deep'" (change)="onDeepToggle($event)" [disabled]="aiLoading || !aiFile">
+            <span>Use deeper AI analysis (slower)</span>
+          </label>
+          <small class="error" *ngIf="aiError" style="display:block;margin-top:8px">{{ aiError }}</small>
+          <small *ngIf="aiLoading" style="display:block;margin-top:8px;color:#475569">{{ aiMode==='deep' ? 'Taking a closer look at each job match?' : 'Finding the best matches for this CV?' }}</small>
+          <small *ngIf="aiSortActive && !aiLoading" style="display:block;margin-top:8px;color:#475569">Jobs are ordered by best match for this CV.</small>
+        </div>
+
+        <div class="filters-note" *ngIf="auth.hasRole('CANDIDATE') && !auth.hasRole('PLATFORM_ADMINISTRATOR')">
+          <strong>For your CV</strong>
+          <p>Show jobs that best match your profile.</p>
+          <label class="choice" style="margin-top:10px">
+            <input type="checkbox" [checked]="aiSortActive" (change)="onMatchToggle($event)" [disabled]="aiLoading">
+            <span>Show best matches for my CV</span>
+          </label>
+          <label class="choice" *ngIf="aiSortActive">
+            <input type="checkbox" [checked]="aiMode==='deep'" (change)="onDeepToggle($event)" [disabled]="aiLoading">
+            <span>Use deeper AI analysis (slower)</span>
+          </label>
+          <small class="error" *ngIf="aiError" style="display:block;margin-top:8px">{{ aiError }}</small>
+          <small *ngIf="aiLoading" style="display:block;margin-top:8px;color:#475569">{{ aiMode==='deep' ? 'Taking a closer look at each job match?' : 'Finding the best matches for your CV?' }}</small>
+        </div>
+
         <div class="filters-note" *ngIf="!auth.authenticated()">
           <strong>New here?</strong>
           <p>Browse freely. To apply, create a free account: one CV, a few clicks, and you follow every step.</p>
@@ -84,21 +119,28 @@ interface Group { label: string; jobs: Job[]; }
         <ng-container *ngIf="!loading && jobs.length">
           <section class="day-group" *ngFor="let group of groups; trackBy: trackGroup" [attr.aria-label]="group.label">
             <h2 class="day-label">{{ group.label }}</h2>
-            <a class="post" *ngFor="let job of group.jobs; trackBy: trackJob" [routerLink]="['/jobs', job.id]"
+            <article class="feed-post" *ngFor="let job of group.jobs; trackBy: trackJob" role="button" tabindex="0" (keydown.enter)="selectFromKeyboard(job, $event)" (keydown.space)="selectFromKeyboard(job, $event)"
                [class.selected]="job.id === selected?.id" [attr.aria-current]="job.id === selected?.id ? 'true' : null"
                (click)="select(job, $event)">
-              <span class="logo md" aria-hidden="true" [attr.data-tone]="hue(job.businessName || job.title)">{{ initials(job.businessName || job.title) }}</span>
-              <span class="post-main">
-                <strong class="post-title">{{ job.title }}</strong>
-                <span class="post-company">{{ job.businessName || 'Company' }}<ng-container *ngIf="job.location"> · {{ job.location }}</ng-container></span>
-                <span class="post-tags">
-                  <span class="tag" *ngIf="job.contractType">{{ job.contractType }}</span>
-                  <span class="status ok" *ngIf="applied.has(job.id)">Applied</span>
-                  <span class="badge-new" *ngIf="!applied.has(job.id) && isNew(job.createdAt)">New</span>
-                </span>
-              </span>
-              <small class="post-when">{{ ago(job.createdAt) }}</small>
-            </a>
+              <header class="feed-author">
+                <img class="feed-avatar" *ngIf="job.authorAvatarUrl" [src]="job.authorAvatarUrl" alt="">
+                <span class="logo md feed-avatar" *ngIf="!job.authorAvatarUrl" aria-hidden="true" [attr.data-tone]="hue(job.businessName || job.title)">{{ initials(job.authorName || job.businessName || job.title) }}</span>
+                <span class="feed-byline"><strong>{{ job.authorName || job.businessName || 'Company' }}</strong><small>{{ job.authorHeadline || job.businessIndustry || 'Hiring team' }}</small></span>
+                <small class="post-when">{{ ago(job.createdAt) }}</small>
+              </header>
+              <p class="feed-copy" [class.clamped]="!expandedPosts.has(job.id) && postText(job).length > 220">{{ postText(job) }}</p>
+              <button class="feed-more" type="button" *ngIf="postText(job).length > 220" (click)="$event.stopPropagation(); togglePost(job.id)">{{ expandedPosts.has(job.id) ? 'see less' : '…see more' }}</button>
+              <img class="feed-image" *ngIf="job.imageUrl" [src]="job.imageUrl" alt="Job post image">
+              <div class="feed-role"><a class="post-title" [routerLink]="['/jobs', job.id]" (click)="$event.stopPropagation()">{{ job.title }}</a>
+                <span class="post-company">{{ job.businessName || 'Company' }}<ng-container *ngIf="job.location"> · {{ job.location }}</ng-container><ng-container *ngIf="job.contractType"> · {{ job.contractType }}</ng-container></span>
+                <span class="post-company" *ngIf="job.applicationCount != null">{{ job.applicationCount }} applicants</span>
+                <span class="post-company" *ngIf="matchScore($any(job)) !== null"><strong style="color:#2563eb">{{ matchScore($any(job)) }}% match</strong><span *ngIf="matchReason($any(job))" style="color:#475569"> ? {{ friendlyReason($any(job)) }}</span></span>
+              </div>
+              <footer class="feed-footer" (click)="$event.stopPropagation()">
+                <button class="feed-action" type="button" [attr.aria-pressed]="saved.has(job.id)" (click)="toggleSaved(job.id)">{{ saved.has(job.id) ? 'Saved' : 'Save' }}</button>
+                <a class="feed-apply" [routerLink]="['/jobs', job.id]">{{ auth.hasRole('PLATFORM_ADMINISTRATOR') ? 'View role' : 'View & apply' }}</a>
+              </footer>
+            </article>
           </section>
         </ng-container>
 
@@ -134,7 +176,8 @@ interface Group { label: string; jobs: Job[]; }
             </div>
           </header>
           <div class="preview-body">
-            <sr-apply-box [job]="j" [applied]="applied.has(j.id)" (appliedChange)="markApplied(j)" />
+            <sr-apply-box *ngIf="!auth.hasRole('PLATFORM_ADMINISTRATOR')" [job]="j" [applied]="applied.has(j.id)" (appliedChange)="markApplied(j)" />
+            <button class="feed-action" type="button" [attr.aria-pressed]="saved.has(j.id)" (click)="toggleSaved(j.id)">{{ saved.has(j.id) ? 'Saved' : 'Save this job' }}</button>
             <section class="stack tight">
               <h3>About the role</h3>
               <div class="prose"><p>{{ j.description }}</p></div>
@@ -167,7 +210,6 @@ export class JobsComponent implements OnInit {
   readonly initials = initials;
   readonly ago = ago;
   readonly hue = hue;
-  readonly isNew = isNew;
   @ViewChild('queryInput') queryInput?: ElementRef<HTMLInputElement>;
   q = '';
   location = '';
@@ -176,6 +218,14 @@ export class JobsComponent implements OnInit {
   groups: Group[] = [];
   selected: Job | null = null;
   applied = new Set<string>();
+  saved = new Set<string>();
+  expandedPosts = new Set<string>();
+  aiFile: File | null = null;
+  aiLoading = false;
+  aiError = '';
+  aiMatch: any = null;
+  aiSortActive = false;
+  aiMode: 'fast' | 'deep' = 'fast';
   loading = true;
   errorMessage = '';
   page = 0;
@@ -184,8 +234,13 @@ export class JobsComponent implements OnInit {
   private wantedId = '';
   private readonly pageSize = 15;
 
+  candidateRecommendationsLoaded = false;
+  candidateRecommendationsApplied = false;
+  private recommendationScores = new Map<string, {score: number; reason: string}>();
+
   constructor(private readonly api: RecruitmentApiService, public readonly auth: AuthService,
-              private readonly router: Router, private readonly route: ActivatedRoute) {}
+              private readonly router: Router, private readonly route: ActivatedRoute,
+              private readonly adminAi: AdminAiApiService, private readonly cvApi: CvApiService) {}
 
   get hasFilters() { return !!(this.q.trim() || this.location.trim() || this.contractType); }
   /** The preview pane is shown next to the list. */
@@ -207,6 +262,142 @@ export class JobsComponent implements OnInit {
     if (this.wide && !this.selected && !this.loading && this.groups.length) this.selected = this.groups[0].jobs[0] ?? null;
   }
 
+  selectAiFile(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0] ?? null;
+    if (file && !/\.(pdf|doc|docx)$/i.test(file.name)) { this.aiError = 'Choose a PDF, DOC, or DOCX file.'; input.value = ''; return; }
+    this.aiFile = file; this.aiError = '';
+  }
+  clearAiFile() { this.aiFile = null; this.aiMatch = null; this.aiError = ''; this.aiSortActive = false; this.candidateRecommendationsApplied = false; this.load(); }
+  setSortMode(mode: 'date' | 'fast' | 'deep') {
+    if (this.aiLoading) return;
+    this.aiError = '';
+    if (mode === 'date') {
+      this.aiSortActive = false;
+      this.candidateRecommendationsApplied = false;
+      this.jobs = this.jobs.map(j => ({...j, matchScore: undefined, matchReason: undefined} as any));
+      this.groups = this.groupByDay(this.jobs);
+      return;
+    }
+    this.aiMode = mode;
+    this.aiSortActive = true;
+    if (this.auth.hasRole('PLATFORM_ADMINISTRATOR')) {
+      if (!this.aiFile) { this.aiError = 'Upload a CV first, then choose ML match or AI deep match.'; this.aiSortActive = false; return; }
+      this.runAiMatch();
+      return;
+    }
+    this.runCandidateAiSort();
+  }
+  runAiMatch() {
+    if (this.aiLoading || !this.aiFile) return;
+    this.aiLoading = true; this.aiError = ''; this.aiMatch = null;
+    this.adminAi.matchUpload(this.aiFile, this.aiMode === 'deep').subscribe({
+      next: result => {
+        this.aiMatch = result;
+        this.aiSortActive = true;
+        const scores = new Map<string, number>((result.matches || []).map((m: any) => [m.jobId, Number(m.score) || 0]));
+        const reasons = new Map<string, string>((result.matches || []).map((m: any) => [m.jobId, m.reason || '']));
+        this.jobs = this.jobs.map(j => ({...j, matchScore: scores.get(j.id), matchReason: reasons.get(j.id)} as any))
+          .sort((a: any, b: any) => (b.matchScore ?? -1) - (a.matchScore ?? -1));
+        this.groups = this.groupByDay(this.jobs);
+        if (this.jobs.length) { this.selected = this.jobs[0]; this.wantedId = this.jobs[0].id; }
+        this.aiLoading = false;
+      },
+      error: err => { this.aiError = apiError(err, 'Could not analyze this CV.'); this.aiLoading = false; }
+    });
+  }
+  runCandidateAiSort() {
+    if (!this.candidateRankingEnabled) { this.aiError = 'Sign in as a candidate and upload a CV to see your best matches.'; this.aiSortActive = false; return; }
+    this.aiLoading = true; this.aiError = '';
+    this.cvApi.recommendations(this.aiMode === 'deep').subscribe({
+      next: values => {
+        this.recommendationScores = new Map((values ?? []).map(value => [value.jobId, {score: Number(value.score) || 0, reason: value.reason || ''}]));
+        this.candidateRecommendationsLoaded = true;
+        this.aiLoading = false;
+        this.applyCandidateRecommendations();
+        if (!this.recommendationScores.size) { this.aiError = 'No matches found yet. Upload and analyze a CV first.'; this.aiSortActive = false; }
+      },
+      error: () => { this.aiLoading = false; this.aiError = 'Could not load your CV matches. Make sure your CV is uploaded and analyzed.'; this.aiSortActive = false; }
+    });
+  }
+
+  onMatchToggle(event: Event) {
+    const checked = (event.target as HTMLInputElement).checked;
+    if (!checked) { this.setSortMode('date'); return; }
+    this.aiMode = this.aiMode === 'deep' ? 'deep' : 'fast';
+    this.aiSortActive = true;
+    if (this.auth.hasRole('PLATFORM_ADMINISTRATOR')) {
+      if (!this.aiFile) { this.aiError = 'Upload a CV first.'; this.aiSortActive = false; return; }
+      this.runAiMatch();
+      return;
+    }
+    this.runCandidateAiSort();
+  }
+
+  onDeepToggle(event: Event) {
+    const checked = (event.target as HTMLInputElement).checked;
+    this.aiMode = checked ? 'deep' : 'fast';
+    if (!this.aiSortActive) {
+      this.aiSortActive = true;
+    }
+    if (this.auth.hasRole('PLATFORM_ADMINISTRATOR')) {
+      if (!this.aiFile) { this.aiError = 'Upload a CV first.'; this.aiSortActive = false; return; }
+      this.runAiMatch();
+      return;
+    }
+    this.candidateRecommendationsLoaded = false; // refetch for selected mode
+    this.runCandidateAiSort();
+  }
+  matchScore(job: any): number | null { return typeof job?.matchScore === 'number' ? job.matchScore : null; }
+  matchReason(job: any): string { return job?.matchReason || ''; }
+  friendlyReason(job: any): string {
+    const raw = this.matchReason(job);
+    if (!raw) return '';
+    let r = raw
+      .replace(/Fast ML score\s*\d+%\s*[;:]?\s*/gi, '')
+      .replace(/ML\/SLM score\s*\d+%\s*[;:]?\s*/gi, '')
+      .replace(/SLM\/AI score\s*\d+%\s*[;:]?\s*/gi, '')
+      .replace(/ML fast\s*:\s*/gi, '')
+      .replace(/Fallback score[^:]*:\s*/gi, '')
+      .replace(/Fallback score[^.]*\.?\s*/gi, '')
+      .replace(/\? /g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    // keep "matched:" / "missing:" but make friendly
+    r = r.replace(/^matched\s*:/i, 'Matches your skills:');
+    r = r.replace(/matched\s*:/i, 'Matches your skills:');
+    r = r.replace(/missing\s*:/i, 'Skills to improve:');
+    // dedupe repeated segments
+    const parts = r.split(/\s*[?;]\s*/).map(x=>x.trim()).filter(Boolean);
+    const seen = new Set<string>();
+    const dedup: string[] = [];
+    for (const part of parts) {
+      const key = part.toLowerCase().replace(/[^a-z0-9, ]/g,'').trim();
+      if (!key || seen.has(key)) continue;
+      // skip if a longer segment already contains same info
+      if ([...seen].some(k => k.includes(key) || key.includes(k))) continue;
+      seen.add(key); dedup.push(part);
+    }
+    r = dedup.join(' ? ');
+    if (!r) return '';
+    return r.length > 140 ? r.slice(0, 137) + '...' : r;
+  }
+
+  private get candidateRankingEnabled() {
+    return this.auth.authenticated() && this.auth.hasRole('CANDIDATE') && !this.auth.hasRole('PLATFORM_ADMINISTRATOR');
+  }
+
+  private applyCandidateRecommendations() {
+    if (!this.aiSortActive || !this.candidateRankingEnabled || !this.candidateRecommendationsLoaded) return;
+    this.candidateRecommendationsApplied = this.recommendationScores.size > 0;
+    this.jobs = this.jobs.map(job => {
+      const recommendation = this.recommendationScores.get(job.id);
+      return {...job, matchScore: recommendation?.score, matchReason: recommendation?.reason};
+    }).sort((a, b) => (b.matchScore ?? -1) - (a.matchScore ?? -1));
+    this.groups = this.groupByDay(this.jobs);
+    this.selected = this.jobs.find(job => job.id === this.wantedId) ?? (this.wide ? this.groups[0]?.jobs[0] ?? null : null);
+  }
+
   ngOnInit() {
     const params = this.route.snapshot.queryParamMap;
     this.q = params.get('q') ?? '';
@@ -214,8 +405,14 @@ export class JobsComponent implements OnInit {
     this.contractType = params.get('contract') ?? '';
     this.page = Number(params.get('page') ?? 0) || 0;
     this.wantedId = params.get('job') ?? '';
+    // Candidates: default to best-match ordering (fast). Guests/admin: date order.
     if (this.auth.hasRole('CANDIDATE')) {
       this.api.candidateApplications().subscribe({next: items => this.applied = new Set(items.map(item => item.jobId)), error: () => undefined});
+      if (this.candidateRankingEnabled) {
+        this.aiMode = 'fast';
+        this.aiSortActive = true;
+        this.runCandidateAiSort();
+      }
     }
     this.load();
   }
@@ -228,17 +425,35 @@ export class JobsComponent implements OnInit {
   trackJob(_: number, job: Job) { return job.id; }
   trackGroup(_: number, group: Group) { return group.label; }
   markApplied(job: Job) { this.applied = new Set(this.applied).add(job.id); }
+  postText(job: Job) { return job.postText || job.description || ''; }
+  togglePost(id: string) { this.expandedPosts = new Set(this.expandedPosts); this.expandedPosts.has(id) ? this.expandedPosts.delete(id) : this.expandedPosts.add(id); }
+  toggleSaved(id: string) {
+    this.saved = new Set(this.saved);
+    this.saved.has(id) ? this.saved.delete(id) : this.saved.add(id);
+    try { localStorage.setItem('smartrecruit:saved-jobs', JSON.stringify([...this.saved])); } catch { /* Keep this page session usable when storage is unavailable. */ }
+  }
 
   /** Wide screens: show the role in the preview pane. Narrow screens: follow the link to the role's page. */
   select(job: Job, event: MouseEvent) {
-    if (!this.wide || event.ctrlKey || event.metaKey || event.shiftKey || event.button === 1) return;
+    if (!this.wide) { void this.router.navigate(['/jobs', job.id]); return; }
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.button === 1) return;
     event.preventDefault();
     this.selected = job;
     this.wantedId = job.id;
     this.syncUrl();
   }
 
+  selectFromKeyboard(job: Job, event: Event) {
+    if (event.target !== event.currentTarget) return;
+    event.preventDefault();
+    if (!this.wide) { void this.router.navigate(['/jobs', job.id]); return; }
+    this.selected = job;
+    this.wantedId = job.id;
+    this.syncUrl();
+  }
+
   load() {
+    try { this.saved = new Set(JSON.parse(localStorage.getItem('smartrecruit:saved-jobs') || '[]')); } catch { this.saved = new Set(); }
     this.loading = true;
     this.errorMessage = '';
     this.syncUrl();
@@ -247,6 +462,14 @@ export class JobsComponent implements OnInit {
         this.jobs = result.content ?? [];
         this.totalElements = result.totalElements ?? this.jobs.length;
         this.totalPages = result.totalPages ?? 0;
+        if (this.aiSortActive && this.candidateRecommendationsLoaded) {
+          this.applyCandidateRecommendations();
+        } else if (this.aiSortActive && this.aiMatch) {
+          const scores = new Map<string, number>((this.aiMatch.matches || []).map((m: any) => [m.jobId, Number(m.score) || 0]));
+          const reasons = new Map<string, string>((this.aiMatch.matches || []).map((m: any) => [m.jobId, m.reason || '']));
+          this.jobs = this.jobs.map(j => ({...j, matchScore: scores.get(j.id), matchReason: reasons.get(j.id)} as any))
+            .sort((a: any, b: any) => (b.matchScore ?? -1) - (a.matchScore ?? -1));
+        }
         this.groups = this.groupByDay(this.jobs);
         this.selected = this.jobs.find(j => j.id === this.wantedId) ?? (this.wide ? this.groups[0]?.jobs[0] ?? null : null);
         this.loading = false;
@@ -278,7 +501,10 @@ export class JobsComponent implements OnInit {
       return 'Earlier';
     };
     const groups: Group[] = [];
-    for (const job of [...jobs].sort((a, b) => b.createdAt.localeCompare(a.createdAt))) {
+    const orderedJobs = [...jobs].sort((a, b) => this.candidateRecommendationsApplied
+      ? (b.matchScore ?? -1) - (a.matchScore ?? -1)
+      : b.createdAt.localeCompare(a.createdAt));
+    for (const job of orderedJobs) {
       const name = label(job.createdAt);
       const group = groups.find(g => g.label === name);
       if (group) group.jobs.push(job); else groups.push({label: name, jobs: [job]});

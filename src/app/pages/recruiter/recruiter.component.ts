@@ -2,10 +2,10 @@ import {CommonModule} from '@angular/common';
 import {Component, OnInit} from '@angular/core';
 import {FormBuilder, FormsModule, ReactiveFormsModule, Validators} from '@angular/forms';
 import {ActivatedRoute, Router, RouterLink} from '@angular/router';
-import {catchError, forkJoin, of} from 'rxjs';
+import {catchError, forkJoin, from, mergeMap, of} from 'rxjs';
 import {apiError} from '../../core/api-error';
 import {ApiStatusService} from '../../core/api-status.service';
-import {Application, ApplicationStatus, Business, Interview, Job, JobRequest} from '../../models/api.models';
+import {Application, ApplicationAiScore, ApplicationStatus, Business, Interview, Job, JobRequest} from '../../models/api.models';
 import {InterviewApiService} from '../../services/interview-api.service';
 import {RecruitmentApiService} from '../../services/recruitment-api.service';
 import {CountComponent} from '../../shared/count.component';
@@ -97,7 +97,7 @@ const LANES: {status: ApplicationStatus; label: string}[] = [
               <option *ngFor="let job of jobs" [value]="job.id">{{ job.title }} ({{ job.applicationCount ?? 0 }})</option>
             </select>
           </label>
-          <small class="drag-hint"><span class="no-touch">Drag a card to another column, or open it to change the stage.</span><span class="touch">Open a card to change the stage.</span></small>
+          <small class="drag-hint">Sort by AI score · <span class="no-touch">Drag a card to another column, or open it to change the stage.</span><span class="touch">Open a card to change the stage.</span></small>
         </div>
 
         <div class="pipeline" *ngIf="applications.length; else noApplicants">
@@ -112,6 +112,7 @@ const LANES: {status: ApplicationStatus; label: string}[] = [
               <span class="card-top">
                 <span class="avatar sm" aria-hidden="true" [attr.data-tone]="hue(app.candidateName)">{{ initials(app.candidateName) }}</span>
                 <h4>{{ app.candidateName || 'Candidate' }}</h4>
+                <span class="tag plum" *ngIf="aiScores.get(app.id) as ai" [title]="ai.scoringMode || 'AI CV score'">AI {{ ai.score }}%</span>
                 <span class="card-grip" aria-hidden="true"></span>
               </span>
               <span class="card-job">{{ app.jobTitle }}</span>
@@ -168,6 +169,9 @@ const LANES: {status: ApplicationStatus; label: string}[] = [
             <small class="hint">Candidates read this first, and the CV matcher uses it to suggest your role to the right people.
               <span class="counter">{{ jobWords }} word{{ jobWords === 1 ? '' : 's' }}{{ jobWords && jobWords < 60 ? ', aim for at least 60 so the matcher has enough to work with' : '' }}</span></small>
             <small class="err" *ngIf="jobForm.controls.description.touched && jobForm.controls.description.invalid">Add a description.</small></label>
+          <label class="field"><span>Feed post text <span class="hint">optional</span></span><textarea formControlName="postText" rows="5" maxlength="3000" placeholder="Introduce the opportunity in your own words."></textarea><small class="hint">{{ jobForm.controls.postText.value.length }}/3000 characters</small></label>
+          <label class="field"><span>Post image <span class="hint">optional ? JPEG, PNG or WebP ? up to 2 MB</span></span><input type="file" accept="image/jpeg,image/png,image/webp" (change)="choosePostImage($event)"></label>
+          <div class="post-image-preview" *ngIf="postImagePreview || (editingImageUrl && !removeExistingImage)"><img [src]="postImagePreview || editingImageUrl" alt="Selected job post image"><button class="btn btn-sm" type="button" (click)="removePostImage()">Remove image</button></div>
           <div class="row end">
             <button class="btn" type="button" (click)="closeJobEditor()">Cancel</button>
             <button class="btn btn-primary" type="submit" [disabled]="busy === 'job'">{{ busy === 'job' ? 'Saving…' : editingJobId ? 'Save changes' : 'Publish job' }}</button>
@@ -189,6 +193,11 @@ const LANES: {status: ApplicationStatus; label: string}[] = [
             <div class="row"><sr-status [value]="app.status" />
               <a *ngIf="app.candidateEmail" class="row small" [href]="'mailto:' + app.candidateEmail"><sr-icon name="mail" />{{ app.candidateEmail }}</a></div>
             <button class="btn btn-sm btn-primary" type="button" (click)="openCv(app)" [disabled]="busy === 'cv'"><sr-icon name="file" />{{ busy === 'cv' ? 'Opening…' : 'View CV' }}</button>
+          </div>
+          <div class="well" *ngIf="aiScores.get(app.id) as ai">
+            <strong>AI CV score: {{ ai.score }}%</strong>
+            <small *ngIf="ai.coach?.summary"> · {{ ai.coach?.summary }}</small>
+            <small *ngIf="ai.scoringMode"> · {{ ai.scoringMode }}</small>
           </div>
 
           <div class="stack tight">
@@ -270,6 +279,8 @@ const LANES: {status: ApplicationStatus; label: string}[] = [
   `
 })
 export class RecruiterComponent implements OnInit {
+  readonly aiScores = new Map<string, ApplicationAiScore>();
+  private readonly requestedAiScores = new Set<string>();
   readonly lanes = LANES;
   readonly contractTypes = CONTRACT_TYPES;
   readonly ago = ago; readonly dateTime = dateTime; readonly dateOnly = dateOnly; readonly initials = initials;
@@ -295,8 +306,13 @@ export class RecruiterComponent implements OnInit {
     title: ['', [Validators.required, Validators.maxLength(250)]],
     description: ['', [Validators.required, Validators.maxLength(10000)]],
     location: ['', Validators.maxLength(250)],
-    contractType: ['Full-time']
+    contractType: ['Full-time'],
+    postText: ['', Validators.maxLength(3000)]
   });
+  postImageFile: File | null = null;
+  postImagePreview = '';
+  editingImageUrl = '';
+  removeExistingImage = false;
   readonly businessForm = this.fb.nonNullable.group({
     name: ['', [Validators.required, Validators.maxLength(200)]],
     description: [''], website: [''], industry: [''], address: [''], city: [''], country: ['Tunisia']
@@ -321,7 +337,21 @@ export class RecruiterComponent implements OnInit {
   get visibleJobs() { return [...this.jobs].sort((a, b) => (a.status === 'OPEN' ? 0 : 1) - (b.status === 'OPEN' ? 0 : 1) || b.createdAt.localeCompare(a.createdAt)); }
   get minDate() { const d = new Date(Date.now() + 3600000); d.setMinutes(0, 0, 0); return d.toISOString().slice(0, 16); }
   trackById(_: number, x: {id: string}) { return x.id; }
-  inLane(status: ApplicationStatus) { return this.applications.filter(a => a.status === status && (!this.jobFilter || a.jobId === this.jobFilter)); }
+  inLane(status: ApplicationStatus) {
+    return this.applications.map((app, index) => ({app, index}))
+      .filter(({app}) => app.status === status && (!this.jobFilter || app.jobId === this.jobFilter))
+      .sort((a, b) => (this.aiScores.get(b.app.id)?.score ?? -1) - (this.aiScores.get(a.app.id)?.score ?? -1) || a.index - b.index)
+      .map(({app}) => app);
+  }
+
+  private loadAiScores(applications: Application[]) {
+    const pending = applications.filter(app => app.candidateCvId && app.status !== 'UNAVAILABLE' && !this.requestedAiScores.has(app.id));
+    pending.forEach(app => this.requestedAiScores.add(app.id));
+    from(pending).pipe(mergeMap(app => this.api.applicationAiScore(app.id, app.jobId).pipe(
+      catchError(() => of(null)),
+      mergeMap(score => of({id: app.id, score}))
+    ), 3)).subscribe(({id, score}) => { if (score) this.aiScores.set(id, score); });
+  }
   interviewFor(app: Application) { return this.interviews.filter(i => i.applicationId === app.id).sort((a, b) => b.scheduledAt.localeCompare(a.scheduledAt))[0]; }
 
   setTab(tab: Tab) { this.tab = tab; this.syncUrl(); }
@@ -341,6 +371,7 @@ export class RecruiterComponent implements OnInit {
     }).subscribe({
       next: r => {
         this.businesses = r.businesses; this.jobs = r.jobs; this.applications = r.applications; this.interviews = r.interviews;
+        this.loadAiScores(this.applications);
         this.loading = false;
         after?.();
       },
@@ -352,28 +383,34 @@ export class RecruiterComponent implements OnInit {
   newJob() {
     if (!this.activeBusinesses.length) { this.setTab('company'); this.toast.show('Add your company before posting a job.', 'error'); return; }
     this.editingJobId = '';
-    this.jobForm.reset({businessId: this.activeBusinesses[0].id, title: '', description: '', location: this.activeBusinesses[0].city ?? '', contractType: 'Full-time'});
+    this.jobForm.reset({businessId: this.activeBusinesses[0].id, title: '', description: '', location: this.activeBusinesses[0].city ?? '', contractType: 'Full-time', postText: ''});
+    this.resetPostImage(); this.editingImageUrl = ''; this.removeExistingImage = false;
     this.jobEditorOpen = true;
   }
   editJob(job: Job) {
     this.editingJobId = job.id;
-    this.jobForm.reset({businessId: job.businessId, title: job.title, description: job.description, location: job.location ?? '', contractType: job.contractType || 'Full-time'});
+    this.jobForm.reset({businessId: job.businessId, title: job.title, description: job.description, location: job.location ?? '', contractType: job.contractType || 'Full-time', postText: job.postText || ''});
+    this.resetPostImage(); this.editingImageUrl = job.imageUrl || '';
     this.jobEditorOpen = true;
   }
-  closeJobEditor() { this.jobEditorOpen = false; this.editingJobId = ''; }
+  closeJobEditor() { this.jobEditorOpen = false; this.editingJobId = ''; this.resetPostImage(); this.editingImageUrl = ''; this.removeExistingImage = false; }
+  choosePostImage(event: Event) { const file = (event.target as HTMLInputElement).files?.[0] || null; if (!file) return; if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 2 * 1024 * 1024) { this.error = 'Choose a JPEG, PNG or WebP image under 2 MB.'; return; } this.resetPostImage(); this.postImageFile = file; this.postImagePreview = URL.createObjectURL(file); }
+  removePostImage() { this.resetPostImage(); this.removeExistingImage = true; this.editingImageUrl = ''; }
+  private resetPostImage() { if (this.postImagePreview) URL.revokeObjectURL(this.postImagePreview); this.postImagePreview = ''; this.postImageFile = null; }
 
   saveJob() {
     if (this.jobForm.invalid || this.busy) { this.jobForm.markAllAsTouched(); return; }
     const v = this.jobForm.getRawValue();
-    const payload: JobRequest = {businessId: v.businessId, title: v.title.trim(), description: v.description.trim(), location: v.location.trim(), contractType: v.contractType};
+    const payload: JobRequest = {businessId: v.businessId, title: v.title.trim(), description: v.description.trim(), location: v.location.trim(), contractType: v.contractType, postText: v.postText.trim() || undefined};
     const id = this.editingJobId;
     this.busy = 'job';
     (id ? this.api.updateJob(id, payload) : this.api.createJob(payload)).subscribe({
       next: job => {
-        this.busy = '';
-        this.closeJobEditor();
-        this.toast.show(id ? 'Changes saved.' : `${job.title} is live on the job board.`);
-        this.load();
+        const finish = () => { this.busy = ''; this.closeJobEditor(); this.toast.show(id ? 'Changes saved.' : `${job.title} is live on the job board.`); this.load(); };
+        const upload = this.postImageFile ? this.api.uploadJobImage(job.id, this.postImageFile) : null;
+        if (this.removeExistingImage && !upload) { this.api.deleteJobImage(job.id).subscribe({next: finish, error: error => { this.busy = ''; this.error = apiError(error, 'Image could not be removed.'); }}); }
+        else if (upload) upload.subscribe({next: () => finish(), error: error => { this.busy = ''; this.error = apiError(error, 'Image could not be uploaded.'); }});
+        else finish();
       },
       error: error => { this.busy = ''; this.error = apiError(error, 'The role could not be saved.'); }
     });

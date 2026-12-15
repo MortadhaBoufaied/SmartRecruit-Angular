@@ -1,7 +1,8 @@
 import {HttpClient} from '@angular/common/http';
 import {Injectable} from '@angular/core';
+import {map} from 'rxjs';
 import {environment} from '../../environments/environment';
-import {Application, ApplicationStatus, Business, BusinessRequest, Job, JobRequest, Page} from '../models/api.models';
+import {Application, ApplicationAiScore, ApplicationStatus, Business, BusinessRequest, Job, JobRequest, Page} from '../models/api.models';
 import {rows} from '../shared/rows';
 
 @Injectable({providedIn: 'root'})
@@ -11,9 +12,10 @@ export class RecruitmentApiService {
 
   // public job board
   jobs(query = '', location = '', contractType = '', page = 0, size = 12) {
-    return this.http.get<Page<Job>>(`${this.api}/jobs`, {params: {query, location, contractType, page, size}});
+    return this.http.get<Page<Job>>(`${this.api}/jobs`, {params: {query, location, contractType, page, size}})
+      .pipe(map(result => ({...result, content: (result.content ?? []).map(job => ({...job, likedByMe: job.likedByMe ?? false}))})));
   }
-  job(id: string) { return this.http.get<Job>(`${this.api}/jobs/${id}`); }
+  job(id: string) { return this.http.get<Job>(`${this.api}/jobs/${id}`).pipe(map(job => ({...job, likedByMe: job.likedByMe ?? false}))); }
 
   // recruiter
   recruiterBusinesses() { return this.http.get<Business[]>(`${this.api}/recruiter/businesses`); }
@@ -24,6 +26,10 @@ export class RecruitmentApiService {
   recruiterJobs() { return this.http.get<Job[] | Page<Job>>(`${this.api}/recruiter/jobs`, {params: {size: 200}}).pipe(rows()); }
   createJob(value: JobRequest) { return this.http.post<Job>(`${this.api}/recruiter/jobs`, value); }
   updateJob(id: string, value: Partial<JobRequest>) { return this.http.patch<Job>(`${this.api}/recruiter/jobs/${id}`, value); }
+  uploadJobImage(id: string, file: File) { const form = new FormData(); form.append('file', file); return this.http.post<string>(`${this.api}/recruiter/jobs/${id}/image`, form); }
+  deleteJobImage(id: string) { return this.http.delete<void>(`${this.api}/recruiter/jobs/${id}/image`); }
+  toggleReaction(id: string) { return this.http.post<{liked: boolean; reactionCount: number}>(`${this.api}/jobs/${id}/reaction`, {}); }
+  removeReaction(id: string) { return this.http.delete<{liked: boolean; reactionCount: number}>(`${this.api}/jobs/${id}/reaction`); }
   closeJob(id: string) { return this.http.post<Job>(`${this.api}/recruiter/jobs/${id}/close`, {}); }
   reopenJob(id: string) { return this.http.post<Job>(`${this.api}/recruiter/jobs/${id}/reopen`, {}); }
   deleteJob(id: string) { return this.http.delete<void>(`${this.api}/recruiter/jobs/${id}`); }
@@ -33,6 +39,9 @@ export class RecruitmentApiService {
   }
   recruiterApplications() {
     return this.http.get<Application[] | Page<Application>>(`${this.api}/recruiter/applications`, {params: {size: 500}}).pipe(rows());
+  }
+  applicationAiScore(applicationId: string, jobId: string) {
+    return this.http.get<ApplicationAiScore>(`${this.api}/recruiter/applications/${applicationId}/ai-score`, {params: {jobId}});
   }
   updateApplication(id: string, status: ApplicationStatus) {
     return this.http.patch<Application>(`${this.api}/recruiter/applications/${id}/status`, {status});

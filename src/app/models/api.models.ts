@@ -60,6 +60,13 @@ export interface Job {
   description: string;
   location?: string;
   contractType?: string;
+  postText?: string | null;
+  imageUrl?: string | null;
+  authorName?: string;
+  authorHeadline?: string;
+  authorAvatarUrl?: string | null;
+  reactionCount?: number;
+  likedByMe?: boolean;
   status: JobStatus;
   createdAt: string;
   updatedAt: string;
@@ -71,8 +78,11 @@ export interface Job {
   businessDescription?: string;
   /** Only in recruiter/admin views */
   applicationCount?: number | null;
+  /** Optional candidate CV recommendation metadata, attached by the jobs page. */
+  matchScore?: number;
+  matchReason?: string;
 }
-export type JobRequest = Pick<Job, 'businessId' | 'title' | 'description' | 'location' | 'contractType'>;
+export type JobRequest = Pick<Job, 'businessId' | 'title' | 'description' | 'location' | 'contractType' | 'postText'>;
 
 export type ApplicationStatus = 'PENDING' | 'REVIEWING' | 'INTERVIEW' | 'HIRED' | 'REJECTED' | 'UNAVAILABLE';
 export interface Application {
@@ -88,6 +98,18 @@ export interface Application {
   status: ApplicationStatus;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ApplicationAiScore {
+  score: number;
+  detailScore?: number;
+  matchedSkills?: string[];
+  missingSkills?: string[];
+  strengths?: string[];
+  evidence?: Record<string, unknown>;
+  detailBreakdown?: Record<string, unknown>;
+  scoringMode?: string;
+  coach?: {summary?: string; strengths?: string[]; gaps?: string[]; suggestedEdits?: string[]} | null;
 }
 
 export interface CandidateCv {
@@ -107,12 +129,28 @@ export interface CvAnalysis {
   analysisType: string;
   provider: string;
   model: string;
+  fallbackUsed?: boolean;
+  textSimilarityScore?: number | null;
+  skillCoverageScore?: number | null;
+  scoringMode?: string | null;
+  semanticModel?: string | null;
+  coach?: {summary?: string; strengths?: string[]; gaps?: string[]; suggestedEdits?: string[]} | null;
   score: number;
   skills: string[];
   matchedKeywords: string[];
   missingKeywords: string[];
   suggestions: string[];
   createdAt: string;
+}
+
+export interface AdminAiEvaluationRequest { resumeText: string; jobDescription: string; }
+export interface AdminAiEvaluation {
+  score: number; compatibilityScore: number; textSimilarityScore?: number; skillCoverageScore?: number;
+  detailScore?: number; detailBreakdown?: Record<string, unknown>; evidence?: Record<string, unknown>;
+  matchedSkills: string[]; missingSkills: string[]; detectedSkills: string[]; strengths: string[]; improvements: string[];
+  coach?: {summary?: string; strengths?: string[]; gaps?: string[]; suggestedEdits?: string[]};
+  scoringMode?: string; semanticModel?: string; provider?: string; model?: string; fallbackUsed: boolean;
+  extractedText?: string;
 }
 
 export interface JobRecommendation {

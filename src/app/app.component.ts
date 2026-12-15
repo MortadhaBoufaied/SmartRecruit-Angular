@@ -1,6 +1,6 @@
 import {CommonModule} from '@angular/common';
 import {Component} from '@angular/core';
-import {RouterOutlet} from '@angular/router';
+import {NavigationEnd, Router, RouterOutlet} from '@angular/router';
 import {ApiStatusService} from './core/api-status.service';
 import {PendingRequestsService} from './core/pending-requests.service';
 import {ConfirmService} from './shared/confirm.service';
@@ -37,5 +37,17 @@ import {IconComponent} from './shared/icon.component';
     </div>`
 })
 export class AppComponent {
-  constructor(public pending: PendingRequestsService, public status: ApiStatusService, public confirm: ConfirmService) {}
+  private previousPath: string | null = null;
+
+  constructor(public pending: PendingRequestsService, public status: ApiStatusService, public confirm: ConfirmService, router: Router) {
+    router.events.subscribe((event) => {
+      if (!(event instanceof NavigationEnd)) return;
+
+      const path = event.urlAfterRedirects.split(/[?#]/, 1)[0];
+      if (this.previousPath !== null && path !== this.previousPath) {
+        window.scrollTo({top: 0});
+      }
+      this.previousPath = path;
+    });
+  }
 }

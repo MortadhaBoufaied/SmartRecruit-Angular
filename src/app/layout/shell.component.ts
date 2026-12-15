@@ -143,7 +143,7 @@ export class ShellComponent implements OnInit {
         {title: 'Administration', items: [
           {label: 'Overview', link: '/admin', icon: 'shield', exact: true},
           {label: 'Plans', link: '/subscriptions', icon: 'card'},
-          {label: 'Public job board', link: '/jobs', icon: 'search', short: 'Jobs'}
+          {label: 'Find jobs (AI)', link: '/jobs', icon: 'search', short: 'Jobs'}
         ]},
         {title: 'Account', items: account}
       ];

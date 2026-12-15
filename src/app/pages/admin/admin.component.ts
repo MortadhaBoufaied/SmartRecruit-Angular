@@ -4,7 +4,7 @@ import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angu
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { forkJoin, of, catchError, map, Observable } from 'rxjs';
 import { apiError } from '../../core/api-error';
-import { Business, Job, Role, UserStatus, UserView } from '../../models/api.models';
+import { AdminAiEvaluation, Business, Job, Role, UserStatus, UserView } from '../../models/api.models';
 import { IdentityApiService } from '../../services/identity-api.service';
 import { RecruitmentApiService } from '../../services/recruitment-api.service';
 import { IconComponent } from '../../shared/icon.component';
@@ -314,5 +314,6 @@ export class AdminComponent implements OnInit {
     this.busyId = job.id;
     this.recruitment.adminCloseJob(job.id).subscribe({ next: updated => { Object.assign(job, updated); this.busyId = ''; this.flash('Offer closed.'); }, error: error => { this.error = apiError(error, 'Could not close this offer.'); this.busyId = ''; } });
   }
+
   private flash(message: string) { this.message = message; this.error = ''; window.setTimeout(() => { if (this.message === message) this.message = ''; }, 5000); }
 }
